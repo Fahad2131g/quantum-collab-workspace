@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-qcw_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qcw_dev_password}
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -33,7 +33,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: qcw-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"

@@ -6,7 +6,7 @@ spring:
     name: qcw-backend-core
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/${POSTGRES_DB:qcw_db}
+    url: jdbc:postgresql://localhost:5433/${POSTGRES_DB:qcw_db}
     username: ${POSTGRES_USER:qcw_user}
     password: ${POSTGRES_PASSWORD:qcw_dev_password}
     driver-class-name: org.postgresql.Driver
