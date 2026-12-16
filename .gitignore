@@ -1,0 +1,33 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+
+# Java / Maven
+backend-core/target/
+*.jar
+*.war
+*.class
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+frontend/out/
+collab-service/dist/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Docker / Local data
+*.log

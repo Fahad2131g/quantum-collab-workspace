@@ -1,0 +1,15 @@
+{
+  "name": "qcw-collab-service",
+  "version": "0.1.0",
+  "description": "Yjs WebSocket CRDT real-time collaboration service",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "y-websocket": "^2.0.4",
+    "yjs": "^13.6.20"
+  }
+}
