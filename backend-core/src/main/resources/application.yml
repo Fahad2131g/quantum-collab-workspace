@@ -38,3 +38,22 @@ spring:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+qcw:
+  security:
+    pqc:
+      enabled: false
+      kem-algorithm: X25519
+      sig-algorithm: ECDSA-P256
+    rate-limit:
+      max-requests: 20
+      window-seconds: 60
+    lockout:
+      max-attempts: 5
+      duration-minutes: 15
+    captcha:
+      enabled: false
+      provider: turnstile
+    trial-guard:
+      max-accounts-per-device: 2
+      window-days: 30
