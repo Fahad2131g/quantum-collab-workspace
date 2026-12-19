@@ -57,3 +57,10 @@ qcw:
     trial-guard:
       max-accounts-per-device: 2
       window-days: 30
+    jwt:
+      secret: ${JWT_SECRET:dev-only-change-this-to-a-very-long-random-256-bit-secret-key-for-qcw}
+      access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
+      refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+    mail:
+      from: noreply@qcw.local
+      verify-url-base: ${FRONTEND_URL:http://localhost:3000}/verify-email
