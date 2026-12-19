@@ -66,3 +66,14 @@ qcw:
     mail:
       from: noreply@qcw.local
       verify-url-base: ${FRONTEND_URL:http://localhost:3000}/verify-email
+    webauthn:
+      rp-id: ${WEBAUTHN_RP_ID:localhost}
+      rp-name: Quantum Workspace
+    oauth:
+      redirect-base: ${BACKEND_URL:http://localhost:8080}/api/v1/auth/oauth
+      github:
+        client-id: ${GITHUB_CLIENT_ID:}
+        client-secret: ${GITHUB_CLIENT_SECRET:}
+      google:
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
