@@ -43,4 +43,23 @@ public class EmailService {
             log.warn("Failed to send verification email to {}: {}", toEmail, e.getMessage());
         }
     }
+
+    public void sendNewDeviceAlert(String toEmail, String fullName, String userAgent, String ipAddress) {
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromAddress);
+            message.setTo(toEmail);
+            message.setSubject("Security Alert: New device login detected");
+            message.setText(
+                "Hi " + fullName + ",\n\n"
+                    + "A new device just logged into your Quantum Workspace account:\n"
+                    + "IP Address: " + ipAddress + "\n"
+                    + "Browser/Device: " + userAgent + "\n\n"
+                    + "If this was not you, revoke the device and change your password immediately."
+            );
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.warn("Failed to send new-device alert to {}: {}", toEmail, e.getMessage());
+        }
+    }
 }
