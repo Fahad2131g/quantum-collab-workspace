@@ -1,6 +1,9 @@
 package com.qcw.core.auth;
 
+import com.qcw.core.audit.AuditLogService;
+import com.qcw.core.rbac.DeviceSessionService;
 import com.qcw.core.security.crypto.CryptoService;
+import com.qcw.core.security.crypto.SecretEncryptionService;
 import com.qcw.core.security.guard.CaptchaService;
 import com.qcw.core.security.guard.DeviceEmailCheckService;
 import com.qcw.core.security.guard.LockoutService;
@@ -27,6 +30,9 @@ public class AuthService {
     private final EmailService emailService;
     private final TotpService totpService;
     private final CryptoService cryptoService;
+    private final SecretEncryptionService secretEncryptionService;
+    private final AuditLogService auditLogService;
+    private final DeviceSessionService deviceSessionService;
     private final CaptchaService captchaService;
     private final LockoutService lockoutService;
     private final DeviceEmailCheckService deviceEmailCheckService;
@@ -41,6 +47,9 @@ public class AuthService {
         EmailService emailService,
         TotpService totpService,
         CryptoService cryptoService,
+        SecretEncryptionService secretEncryptionService,
+        AuditLogService auditLogService,
+        DeviceSessionService deviceSessionService,
         CaptchaService captchaService,
         LockoutService lockoutService,
         DeviceEmailCheckService deviceEmailCheckService,
@@ -54,6 +63,9 @@ public class AuthService {
         this.emailService = emailService;
         this.totpService = totpService;
         this.cryptoService = cryptoService;
+        this.secretEncryptionService = secretEncryptionService;
+        this.auditLogService = auditLogService;
+        this.deviceSessionService = deviceSessionService;
         this.captchaService = captchaService;
         this.lockoutService = lockoutService;
         this.deviceEmailCheckService = deviceEmailCheckService;
@@ -100,6 +112,7 @@ public class AuthService {
             Duration.ofHours(24)
         );
         emailService.sendVerificationEmail(user.getEmail(), user.getFullName(), verifyToken);
+        auditLogService.recordEvent(null, user.getId(), "USER_REGISTERED", "USER", user.getId().toString(), remoteIp, "{}");
 
         return new RegisterResponse(
             user.getId(),
@@ -122,6 +135,7 @@ public class AuthService {
         user.setUpdatedAt(Instant.now());
         userRepository.save(user);
         redisTemplate.delete(key);
+        auditLogService.recordEvent(null, user.getId(), "EMAIL_VERIFIED", "USER", user.getId().toString(), null, "{}");
     }
 
     @Transactional
@@ -166,6 +180,11 @@ public class AuthService {
         }
 
         lockoutService.resetAttempts(email);
+        String fp = (req.deviceFingerprint() != null && !req.deviceFingerprint().isBlank())
+            ? req.deviceFingerprint()
+            : (remoteIp + "|default-device");
+        deviceSessionService.recordDeviceLogin(user.getId(), fp, "web", remoteIp);
+        auditLogService.recordEvent(null, user.getId(), "LOGIN_SUCCESS", "USER", user.getId().toString(), remoteIp, "{}");
         return issueTokenPair(user, UUID.randomUUID());
     }
 
@@ -178,6 +197,7 @@ public class AuthService {
         if (existing.isRevoked()) {
             // Token reuse detected! Revoke the entire token family immediately.
             refreshTokenRepository.revokeFamily(existing.getFamilyId());
+            auditLogService.recordEvent(null, existing.getUserId(), "REFRESH_TOKEN_REUSE_DETECTED", "SESSION", existing.getFamilyId().toString(), null, "{}");
             throw new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED,
                 "Refresh token reuse detected. Session family revoked."
@@ -214,7 +234,7 @@ public class AuthService {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         String secret = totpService.generateSecret();
-        user.setTotpSecretEncrypted(secret);
+        user.setTotpSecretEncrypted(secretEncryptionService.encrypt(secret));
         user.setUpdatedAt(Instant.now());
         userRepository.save(user);
         String otpAuthUri = totpService.buildOtpAuthUri(user.getEmail(), secret);
@@ -228,13 +248,14 @@ public class AuthService {
         if (user.getTotpSecretEncrypted() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Call /2fa/setup first");
         }
-        if (!totpService.verifyCode(user.getTotpSecretEncrypted(), code)) {
+        if (!totpService.verifyCode(secretEncryptionService.decrypt(user.getTotpSecretEncrypted()), code)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid 6-digit TOTP code");
         }
 
         user.setTotpEnabled(true);
         user.setUpdatedAt(Instant.now());
         userRepository.save(user);
+        auditLogService.recordEvent(null, user.getId(), "TOTP_2FA_ENABLED", "USER", user.getId().toString(), null, "{}");
 
         recoveryCodeRepository.deleteByUserId(userId);
         List<String> plainCodes = totpService.generateRecoveryCodes(8);
@@ -266,7 +287,7 @@ public class AuthService {
             return false;
         }
         String trimmed = code.trim();
-        if (totpService.verifyCode(user.getTotpSecretEncrypted(), trimmed)) {
+        if (totpService.verifyCode(secretEncryptionService.decrypt(user.getTotpSecretEncrypted()), trimmed)) {
             return true;
         }
         List<UserRecoveryCode> unused = recoveryCodeRepository.findByUserIdAndUsedFalse(user.getId());
@@ -323,7 +344,8 @@ public class AuthService {
         String email,
         String password,
         String totpCode,
-        String captchaToken
+        String captchaToken,
+        String deviceFingerprint
     ) {}
 
     public record AuthTokenResponse(

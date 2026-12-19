@@ -3,6 +3,7 @@ package com.qcw.core.trust;
 import com.qcw.core.auth.TotpService;
 import com.qcw.core.auth.User;
 import com.qcw.core.auth.UserRepository;
+import com.qcw.core.security.crypto.SecretEncryptionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,13 +23,19 @@ public class TrustGateService {
 
     private final UserRepository userRepository;
     private final TotpService totpService;
+    private final SecretEncryptionService secretEncryptionService;
 
     @Value("${qcw.security.trust.step-up-threshold:60}")
     private int stepUpThreshold;
 
-    public TrustGateService(UserRepository userRepository, TotpService totpService) {
+    public TrustGateService(
+        UserRepository userRepository,
+        TotpService totpService,
+        SecretEncryptionService secretEncryptionService
+    ) {
         this.userRepository = userRepository;
         this.totpService = totpService;
+        this.secretEncryptionService = secretEncryptionService;
     }
 
     public TrustEvaluation evaluate(UUID userId, String totpCode) {
@@ -42,8 +49,11 @@ public class TrustGateService {
             return new TrustEvaluation(true, score, stepUpThreshold, false, "TRUST_OK");
         }
 
-        if (user.isTotpEnabled() && totpCode != null && totpService.verifyCode(user.getTotpSecretEncrypted(), totpCode.trim())) {
-            return new TrustEvaluation(true, score, stepUpThreshold, true, "STEP_UP_2FA_PASSED");
+        if (user.isTotpEnabled() && totpCode != null) {
+            String decryptedSecret = secretEncryptionService.decrypt(user.getTotpSecretEncrypted());
+            if (totpService.verifyCode(decryptedSecret, totpCode.trim())) {
+                return new TrustEvaluation(true, score, stepUpThreshold, true, "STEP_UP_2FA_PASSED");
+            }
         }
 
         return new TrustEvaluation(false, score, stepUpThreshold, true, "STEP_UP_2FA_REQUIRED");
