@@ -69,6 +69,7 @@ qcw:
     webauthn:
       rp-id: ${WEBAUTHN_RP_ID:localhost}
       rp-name: Quantum Workspace
+      origin: ${FRONTEND_URL:http://localhost:3000}
     oauth:
       redirect-base: ${BACKEND_URL:http://localhost:8080}/api/v1/auth/oauth
       github:

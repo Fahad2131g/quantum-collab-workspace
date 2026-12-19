@@ -1,6 +1,7 @@
 package com.qcw.core.auth;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -19,32 +20,30 @@ public class PasskeyController {
         this.passkeyService = passkeyService;
     }
 
-    @PostMapping("/register/options")
-    public ResponseEntity<Map<String, Object>> registerOptions(Authentication auth) {
+    @PostMapping(value = "/register/options", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> registerOptions(Authentication auth) {
         UUID userId = (UUID) auth.getPrincipal();
-        return ResponseEntity.ok(passkeyService.createRegistrationOptions(userId));
+        return ResponseEntity.ok(passkeyService.startRegistration(userId));
     }
 
     @PostMapping("/register/finish")
     public ResponseEntity<UserPasskey> registerFinish(
         Authentication auth,
-        @RequestBody PasskeyService.RegisterPasskeyRequest request
+        @RequestBody FinishRegisterRequest request
     ) {
         UUID userId = (UUID) auth.getPrincipal();
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(passkeyService.finishRegistration(userId, request));
+            .body(passkeyService.finishRegistration(userId, request.credentialJson(), request.deviceName()));
     }
 
-    @PostMapping("/login/options")
-    public ResponseEntity<Map<String, Object>> loginOptions(@RequestParam String email) {
-        return ResponseEntity.ok(passkeyService.createLoginOptions(email));
+    @PostMapping(value = "/login/options", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<String> loginOptions(@RequestParam String email) {
+        return ResponseEntity.ok(passkeyService.startLogin(email));
     }
 
     @PostMapping("/login/finish")
-    public ResponseEntity<Map<String, Object>> loginFinish(
-        @RequestBody PasskeyService.LoginPasskeyRequest request
-    ) {
-        return ResponseEntity.ok(passkeyService.finishLogin(request));
+    public ResponseEntity<Map<String, Object>> loginFinish(@RequestBody FinishLoginRequest request) {
+        return ResponseEntity.ok(passkeyService.finishLogin(request.email(), request.credentialJson()));
     }
 
     @GetMapping
@@ -62,4 +61,7 @@ public class PasskeyController {
         passkeyService.deletePasskey(userId, passkeyId);
         return ResponseEntity.ok(Map.of("message", "Passkey removed"));
     }
+
+    public record FinishRegisterRequest(String credentialJson, String deviceName) {}
+    public record FinishLoginRequest(String email, String credentialJson) {}
 }

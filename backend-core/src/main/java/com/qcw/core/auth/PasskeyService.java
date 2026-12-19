@@ -1,5 +1,24 @@
 package com.qcw.core.auth;
 
+import com.yubico.webauthn.AssertionRequest;
+import com.yubico.webauthn.AssertionResult;
+import com.yubico.webauthn.FinishAssertionOptions;
+import com.yubico.webauthn.FinishRegistrationOptions;
+import com.yubico.webauthn.RegistrationResult;
+import com.yubico.webauthn.RelyingParty;
+import com.yubico.webauthn.StartAssertionOptions;
+import com.yubico.webauthn.StartRegistrationOptions;
+import com.yubico.webauthn.data.AuthenticatorAssertionResponse;
+import com.yubico.webauthn.data.AuthenticatorAttestationResponse;
+import com.yubico.webauthn.data.ByteArray;
+import com.yubico.webauthn.data.ClientAssertionExtensionOutputs;
+import com.yubico.webauthn.data.ClientRegistrationExtensionOutputs;
+import com.yubico.webauthn.data.PublicKeyCredential;
+import com.yubico.webauthn.data.PublicKeyCredentialCreationOptions;
+import com.yubico.webauthn.data.RelyingPartyIdentity;
+import com.yubico.webauthn.data.UserIdentity;
+import com.yubico.webauthn.exception.AssertionFailedException;
+import com.yubico.webauthn.exception.RegistrationFailedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -7,146 +26,195 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.security.SecureRandom;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * WebAuthn Passkey (Face ID / Fingerprint) service.
- * Stores only the credential ID and public key (never biometric data).
+ * Production-grade WebAuthn / FIDO2 Passkey service using Yubico webauthn-server-core.
+ * Performs full cryptographic attestation & ECDSA/RSA signature verification.
+ * Biometric data (fingerprint / Face ID) never leaves the user's device.
  */
 @Service
 public class PasskeyService {
 
-    private static final SecureRandom RANDOM = new SecureRandom();
-
+    private final RelyingParty relyingParty;
     private final UserPasskeyRepository passkeyRepository;
     private final UserRepository userRepository;
     private final JwtService jwtService;
     private final StringRedisTemplate redisTemplate;
 
-    @Value("${qcw.security.webauthn.rp-id:localhost}")
-    private String rpId;
-
-    @Value("${qcw.security.webauthn.rp-name:Quantum Workspace}")
-    private String rpName;
-
     public PasskeyService(
+        JpaCredentialRepository credentialRepository,
         UserPasskeyRepository passkeyRepository,
         UserRepository userRepository,
         JwtService jwtService,
-        StringRedisTemplate redisTemplate
+        StringRedisTemplate redisTemplate,
+        @Value("${qcw.security.webauthn.rp-id:localhost}") String rpId,
+        @Value("${qcw.security.webauthn.rp-name:Quantum Workspace}") String rpName,
+        @Value("${qcw.security.webauthn.origin:http://localhost:3000}") String origin
     ) {
         this.passkeyRepository = passkeyRepository;
         this.userRepository = userRepository;
         this.jwtService = jwtService;
         this.redisTemplate = redisTemplate;
+
+        RelyingPartyIdentity rpIdentity = RelyingPartyIdentity.builder()
+            .id(rpId)
+            .name(rpName)
+            .build();
+
+        this.relyingParty = RelyingParty.builder()
+            .identity(rpIdentity)
+            .credentialRepository(credentialRepository)
+            .origins(Set.of(origin))
+            .build();
     }
 
-    public Map<String, Object> createRegistrationOptions(UUID userId) {
+    /**
+     * Step 1 (Register): Returns real WebAuthn PublicKeyCredentialCreationOptions JSON
+     * for browser `navigator.credentials.create()`.
+     */
+    public String startRegistration(UUID userId) {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-        String challenge = generateChallenge();
-        redisTemplate.opsForValue().set("qcw:webauthn:reg:" + userId, challenge, Duration.ofMinutes(5));
 
-        return Map.of(
-            "challenge", challenge,
-            "rp", Map.of("id", rpId, "name", rpName),
-            "user", Map.of(
-                "id", Base64.getUrlEncoder().withoutPadding().encodeToString(userId.toString().getBytes()),
-                "name", user.getEmail(),
-                "displayName", user.getFullName()
-            ),
-            "pubKeyCredParams", List.of(
-                Map.of("type", "public-key", "alg", -7),   // ES256
-                Map.of("type", "public-key", "alg", -257)  // RS256
-            ),
-            "authenticatorSelection", Map.of(
-                "userVerification", "preferred",
-                "residentKey", "preferred"
-            ),
-            "timeout", 60000
+        UserIdentity userIdentity = UserIdentity.builder()
+            .name(user.getEmail())
+            .displayName(user.getFullName())
+            .id(new ByteArray(user.getId().toString().getBytes(StandardCharsets.UTF_8)))
+            .build();
+
+        PublicKeyCredentialCreationOptions options = relyingParty.startRegistration(
+            StartRegistrationOptions.builder()
+                .user(userIdentity)
+                .build()
         );
+
+        try {
+            String json = options.toJson();
+            redisTemplate.opsForValue().set("qcw:webauthn:reg:" + userId, json, Duration.ofMinutes(5));
+            return json;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize WebAuthn options", e);
+        }
     }
 
+    /**
+     * Step 2 (Register): Cryptographically verifies attestation & saves the device public key.
+     */
     @Transactional
-    public UserPasskey finishRegistration(UUID userId, RegisterPasskeyRequest req) {
-        String expected = redisTemplate.opsForValue().get("qcw:webauthn:reg:" + userId);
-        if (expected == null || !expected.equals(req.challenge())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired WebAuthn challenge");
+    public UserPasskey finishRegistration(UUID userId, String credentialJson, String deviceName) {
+        String optionsJson = redisTemplate.opsForValue().get("qcw:webauthn:reg:" + userId);
+        if (optionsJson == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Registration challenge expired or missing");
         }
         redisTemplate.delete("qcw:webauthn:reg:" + userId);
 
-        if (passkeyRepository.findByCredentialId(req.credentialId()).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Passkey already registered");
-        }
+        try {
+            PublicKeyCredentialCreationOptions request = PublicKeyCredentialCreationOptions.fromJson(optionsJson);
+            PublicKeyCredential<AuthenticatorAttestationResponse, ClientRegistrationExtensionOutputs> pkc =
+                PublicKeyCredential.parseRegistrationResponseJson(credentialJson);
 
-        UserPasskey pk = new UserPasskey();
-        pk.setUserId(userId);
-        pk.setCredentialId(req.credentialId());
-        pk.setPublicKeyCose(Base64.getUrlDecoder().decode(req.publicKeyBase64()));
-        pk.setDeviceName(req.deviceName() == null ? "Passkey Device" : req.deviceName());
-        pk.setSignCount(0L);
-        return passkeyRepository.save(pk);
+            RegistrationResult result = relyingParty.finishRegistration(
+                FinishRegistrationOptions.builder()
+                    .request(request)
+                    .response(pkc)
+                    .build()
+            );
+
+            UserPasskey saved = new UserPasskey();
+            saved.setUserId(userId);
+            saved.setCredentialId(result.getKeyId().getId().getBase64Url());
+            saved.setPublicKeyCose(result.getPublicKeyCose().getBytes());
+            saved.setSignCount(result.getSignatureCount());
+            saved.setDeviceName(deviceName == null || deviceName.isBlank() ? "Passkey Device" : deviceName.trim());
+            return passkeyRepository.save(saved);
+        } catch (RegistrationFailedException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Passkey verification failed: " + e.getMessage(), e);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid WebAuthn registration payload: " + e.getMessage(), e);
+        }
     }
 
-    public Map<String, Object> createLoginOptions(String email) {
-        User user = userRepository.findByEmailIgnoreCase(email)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
-        List<UserPasskey> passkeys = passkeyRepository.findByUserId(user.getId());
-        if (passkeys.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No passkeys registered for this account");
+    /**
+     * Step 1 (Login): Returns real WebAuthn AssertionRequest JSON
+     * for browser `navigator.credentials.get()`.
+     */
+    public String startLogin(String email) {
+        if (!userRepository.existsByEmailIgnoreCase(email)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
         }
-
-        String challenge = generateChallenge();
-        redisTemplate.opsForValue().set("qcw:webauthn:auth:" + user.getId(), challenge, Duration.ofMinutes(5));
-
-        List<Map<String, String>> allowCredentials = passkeys.stream()
-            .map(p -> Map.of("type", "public-key", "id", p.getCredentialId()))
-            .toList();
-
-        return Map.of(
-            "challenge", challenge,
-            "rpId", rpId,
-            "allowCredentials", allowCredentials,
-            "userVerification", "preferred",
-            "timeout", 60000
+        AssertionRequest request = relyingParty.startAssertion(
+            StartAssertionOptions.builder()
+                .username(email.toLowerCase().trim())
+                .build()
         );
+        try {
+            String json = request.toJson();
+            redisTemplate.opsForValue().set("qcw:webauthn:auth:" + email.toLowerCase().trim(), json, Duration.ofMinutes(5));
+            return json;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize assertion options", e);
+        }
     }
 
+    /**
+     * Step 2 (Login): Cryptographically verifies the signed challenge against the stored
+     * public key, updates signature count (replay protection), and issues a JWT.
+     */
     @Transactional
-    public Map<String, Object> finishLogin(LoginPasskeyRequest req) {
-        UserPasskey pk = passkeyRepository.findByCredentialId(req.credentialId())
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unknown passkey"));
-
-        String expected = redisTemplate.opsForValue().get("qcw:webauthn:auth:" + pk.getUserId());
-        if (expected == null || !expected.equals(req.challenge())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired WebAuthn challenge");
+    public Map<String, Object> finishLogin(String email, String credentialJson) {
+        String key = "qcw:webauthn:auth:" + email.toLowerCase().trim();
+        String requestJson = redisTemplate.opsForValue().get(key);
+        if (requestJson == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Login challenge expired or missing");
         }
-        redisTemplate.delete("qcw:webauthn:auth:" + pk.getUserId());
+        redisTemplate.delete(key);
 
-        // Replay protection via signature counter
-        if (req.signCount() > 0 && req.signCount() <= pk.getSignCount()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Passkey replay/clone detected");
+        try {
+            AssertionRequest request = AssertionRequest.fromJson(requestJson);
+            PublicKeyCredential<AuthenticatorAssertionResponse, ClientAssertionExtensionOutputs> pkc =
+                PublicKeyCredential.parseAssertionResponseJson(credentialJson);
+
+            AssertionResult result = relyingParty.finishAssertion(
+                FinishAssertionOptions.builder()
+                    .request(request)
+                    .response(pkc)
+                    .build()
+            );
+
+            if (!result.isSuccess()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Passkey signature verification failed");
+            }
+
+            // Update signature counter in DB to block cloned/replayed authenticators
+            String credId = result.getCredential().getCredentialId().getBase64Url();
+            passkeyRepository.findByCredentialId(credId).ifPresent(pk -> {
+                pk.setSignCount(result.getSignatureCount());
+                pk.setLastUsedAt(Instant.now());
+                passkeyRepository.save(pk);
+            });
+
+            User user = userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+            String accessToken = jwtService.generateAccessToken(user);
+
+            return Map.of(
+                "accessToken", accessToken,
+                "tokenType", "Bearer",
+                "expiresInSeconds", jwtService.getAccessExpirationSeconds(),
+                "authMethod", "WEBAUTHN_FIDO2_VERIFIED"
+            );
+        } catch (AssertionFailedException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Passkey assertion failed: " + e.getMessage(), e);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid WebAuthn assertion payload: " + e.getMessage(), e);
         }
-        pk.setSignCount(Math.max(pk.getSignCount(), req.signCount()));
-        pk.setLastUsedAt(Instant.now());
-        passkeyRepository.save(pk);
-
-        User user = userRepository.findById(pk.getUserId())
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
-        String accessToken = jwtService.generateAccessToken(user);
-
-        return Map.of(
-            "accessToken", accessToken,
-            "tokenType", "Bearer",
-            "expiresInSeconds", jwtService.getAccessExpirationSeconds(),
-            "authMethod", "WEBAUTHN_PASSKEY"
-        );
     }
 
     public List<UserPasskey> listPasskeys(UUID userId) {
@@ -162,23 +230,4 @@ public class PasskeyService {
         }
         passkeyRepository.delete(pk);
     }
-
-    private String generateChallenge() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    public record RegisterPasskeyRequest(
-        String challenge,
-        String credentialId,
-        String publicKeyBase64,
-        String deviceName
-    ) {}
-
-    public record LoginPasskeyRequest(
-        String challenge,
-        String credentialId,
-        long signCount
-    ) {}
 }
