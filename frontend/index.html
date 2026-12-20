@@ -77,8 +77,8 @@
           <hr />
           <h3>OAuth2 Providers</h3>
           <div class="row-gap">
-            <button id="oauthGithubBtn" type="button" class="btn btn-ghost">GitHub OAuth URL</button>
-            <button id="oauthGoogleBtn" type="button" class="btn btn-ghost">Google OAuth URL</button>
+            <button id="oauthGithubBtn" type="button" class="btn btn-secondary">Continue with GitHub</button>
+            <button id="oauthGoogleBtn" type="button" class="btn btn-ghost">Continue with Google</button>
           </div>
           <pre id="oauthOutput" class="code-box hidden"></pre>
         </div>
@@ -170,6 +170,12 @@
             <input name="inviteToken" required placeholder="Paste 64-char invite token" />
             <button type="submit" class="btn btn-secondary">Accept</button>
           </form>
+
+          <hr />
+          <h2>My GitHub Repositories</h2>
+          <p class="muted">Requires signing in with GitHub (scope: <code>repo</code>).</p>
+          <button id="loadGithubReposBtn" type="button" class="btn btn-accent full">Load My GitHub Repos</button>
+          <pre id="githubReposOutput" class="code-box hidden"></pre>
 
           <hr />
           <h2>Folder / File ACL Check</h2>

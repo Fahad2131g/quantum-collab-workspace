@@ -247,14 +247,53 @@ document.getElementById("passkeyLoginBtn").addEventListener("click", async () =>
   }
 });
 
-// OAuth URLs
+// OAuth Redirect Login
 document.getElementById("oauthGithubBtn").addEventListener("click", async () => {
-  try { showJson("oauthOutput", await api("/auth/oauth/github/authorize", { noAuth: true })); }
-  catch (err) { showAlert(err.message, "err"); }
+  try {
+    const res = await api("/auth/oauth/github/authorize", { noAuth: true });
+    if (!res.configured) {
+      showJson("oauthOutput", res);
+      showAlert("GitHub OAuth credentials are not loaded in backend yet.", "err");
+      return;
+    }
+    window.location.href = res.authorizeUrl;
+  } catch (err) { showAlert(err.message, "err"); }
 });
 document.getElementById("oauthGoogleBtn").addEventListener("click", async () => {
-  try { showJson("oauthOutput", await api("/auth/oauth/google/authorize", { noAuth: true })); }
-  catch (err) { showAlert(err.message, "err"); }
+  try {
+    const res = await api("/auth/oauth/google/authorize", { noAuth: true });
+    if (!res.configured) {
+      showJson("oauthOutput", res);
+      showAlert("Google OAuth credentials are not loaded in backend yet.", "err");
+      return;
+    }
+    window.location.href = res.authorizeUrl;
+  } catch (err) { showAlert(err.message, "err"); }
+});
+
+// Handle OAuth callback redirect (?oauthToken=...&provider=...)
+(function handleOAuthRedirect() {
+  const params = new URLSearchParams(window.location.search);
+  const oauthToken = params.get("oauthToken");
+  const provider = params.get("provider");
+  if (oauthToken) {
+    accessToken = oauthToken;
+    localStorage.setItem("qcw_access_token", accessToken);
+    window.history.replaceState({}, document.title, window.location.pathname);
+    updateSessionUI();
+    showAlert(`Signed in successfully with ${provider || "OAuth"}!`);
+  }
+})();
+
+// GitHub Repos
+document.getElementById("loadGithubReposBtn").addEventListener("click", async () => {
+  try {
+    const repos = await api("/github/repos");
+    showJson("githubReposOutput", repos);
+    showAlert(`Loaded ${repos.length} GitHub repositories.`);
+  } catch (err) {
+    showAlert("GitHub repos failed: " + err.message, "err");
+  }
 });
 
 // Profile / 2FA / Passkeys / Devices

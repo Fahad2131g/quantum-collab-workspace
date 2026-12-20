@@ -1,8 +1,12 @@
 package com.qcw.core.auth;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 @RestController
@@ -21,11 +25,16 @@ public class OAuthController {
     }
 
     @GetMapping("/{provider}/callback")
-    public ResponseEntity<Map<String, Object>> callback(
+    public void callback(
         @PathVariable String provider,
         @RequestParam(required = false) String code,
-        @RequestParam String state
-    ) {
-        return ResponseEntity.ok(oAuthService.verifyStateAndPrepareCallback(provider, code, state));
+        @RequestParam String state,
+        HttpServletResponse response
+    ) throws IOException {
+        OAuthService.OAuthLoginResult result = oAuthService.handleCallback(provider, code, state);
+        String redirect = oAuthService.getFrontendUrl()
+            + "/?oauthToken=" + URLEncoder.encode(result.accessToken(), StandardCharsets.UTF_8)
+            + "&provider=" + URLEncoder.encode(result.provider(), StandardCharsets.UTF_8);
+        response.sendRedirect(redirect);
     }
 }
