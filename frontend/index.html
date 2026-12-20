@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quantum Workspace — Prototype UI</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Quantum-Secure Workspace</h1>
+        <p class="subtitle">FYP-1 Temporary Prototype UI (All 4 Security Boxes)</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="sessionBadge" class="badge badge-muted">Logged Out</span>
+      <a href="http://localhost:8025" target="_blank" class="btn btn-ghost">Mailpit Inbox</a>
+      <a href="http://localhost:8080/swagger-ui.html" target="_blank" class="btn btn-ghost">Swagger UI</a>
+      <button id="logoutBtn" class="btn btn-danger hidden">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="tabs">
+      <button class="tab active" data-tab="auth">1. Auth & Passkeys</button>
+      <button class="tab" data-tab="security">2. 2FA, Passkey & Devices</button>
+      <button class="tab" data-tab="projects">3. Projects, Invites & ACL</button>
+      <button class="tab" data-tab="audit">4. Audit Log & Guard</button>
+    </nav>
+
+    <div id="alertBox" class="alert hidden"></div>
+
+    <!-- TAB 1: AUTH -->
+    <section id="tab-auth" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Register Account</h2>
+          <p class="muted">Runs Box 1 checks (disposable email, device limit) + Argon2 hashing + Mailpit email.</p>
+          <form id="registerForm">
+            <label>Full Name <input name="fullName" required placeholder="Fahad Hassan" /></label>
+            <label>Username <input name="username" required placeholder="fahad2026" /></label>
+            <label>Email <input name="email" type="email" required placeholder="fahad@example.com" /></label>
+            <label>Password <input name="password" type="password" required placeholder="StrongPass#2026" /></label>
+            <label>Device Fingerprint <input name="deviceFingerprint" id="regDeviceFp" required /></label>
+            <button type="submit" class="btn btn-primary full">Register</button>
+          </form>
+
+          <hr />
+          <h3>Verify Email Token</h3>
+          <form id="verifyForm" class="inline-form">
+            <input name="token" required placeholder="Paste token from Mailpit (localhost:8025)" />
+            <button type="submit" class="btn btn-secondary">Verify</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Login</h2>
+          <p class="muted">Argon2 check + Account Lockout + Optional TOTP 2FA + Real FIDO2 Passkey login.</p>
+          <form id="loginForm">
+            <label>Email <input name="email" id="loginEmail" type="email" required placeholder="fahad@example.com" /></label>
+            <label>Password <input name="password" type="password" required placeholder="StrongPass#2026" /></label>
+            <label>TOTP / Recovery Code <span class="muted">(if 2FA enabled)</span>
+              <input name="totpCode" placeholder="123456" />
+            </label>
+            <label>Device Fingerprint <input name="deviceFingerprint" id="loginDeviceFp" required /></label>
+            <button type="submit" class="btn btn-primary full">Login with Password</button>
+          </form>
+
+          <hr />
+          <h3>Passwordless Login (Fingerprint / Face ID)</h3>
+          <p class="muted">Triggers real Windows Hello / Touch ID / Face ID via WebAuthn.</p>
+          <button id="passkeyLoginBtn" type="button" class="btn btn-accent full">Sign in with Passkey</button>
+
+          <hr />
+          <h3>OAuth2 Providers</h3>
+          <div class="row-gap">
+            <button id="oauthGithubBtn" type="button" class="btn btn-ghost">GitHub OAuth URL</button>
+            <button id="oauthGoogleBtn" type="button" class="btn btn-ghost">Google OAuth URL</button>
+          </div>
+          <pre id="oauthOutput" class="code-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SECURITY -->
+    <section id="tab-security" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Profile & Trust Score</h2>
+          <button id="refreshMeBtn" class="btn btn-ghost">Refresh Profile</button>
+          <pre id="profileOutput" class="code-box">Log in first to view profile.</pre>
+
+          <hr />
+          <h2>TOTP 2FA Setup</h2>
+          <button id="setup2faBtn" class="btn btn-primary">Generate 2FA Secret</button>
+          <pre id="totpSetupOutput" class="code-box hidden"></pre>
+          <form id="enable2faForm" class="inline-form" style="margin-top:10px;">
+            <input name="code" required placeholder="Enter 6-digit code from app" />
+            <button type="submit" class="btn btn-secondary">Enable 2FA</button>
+          </form>
+          <pre id="recoveryOutput" class="code-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>WebAuthn Passkeys (Face ID / Fingerprint)</h2>
+          <p class="muted">Creates a real hardware/device key pair. Private key never leaves your device.</p>
+          <form id="registerPasskeyForm" class="inline-form">
+            <input name="deviceName" placeholder="My Windows Laptop" required />
+            <button type="submit" class="btn btn-accent">Register Passkey</button>
+          </form>
+          <button id="listPasskeysBtn" class="btn btn-ghost" style="margin-top:10px;">Refresh Passkeys</button>
+          <pre id="passkeyListOutput" class="code-box">No passkeys loaded.</pre>
+
+          <hr />
+          <h2>Active Devices & Sessions</h2>
+          <button id="listDevicesBtn" class="btn btn-ghost">Refresh Devices</button>
+          <div id="devicesList" class="list-box">Log in first to view devices.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PROJECTS, INVITES & ACL -->
+    <section id="tab-projects" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Create Invite-Only Project</h2>
+          <form id="createProjectForm">
+            <label>Project Name <input name="name" required placeholder="My FYP Workspace" /></label>
+            <label>Slug <input name="slug" required placeholder="my-fyp-workspace" /></label>
+            <label>Description <input name="description" placeholder="Collaborative secure project" /></label>
+            <button type="submit" class="btn btn-primary full">Create Project</button>
+          </form>
+          <pre id="projectOutput" class="code-box hidden"></pre>
+
+          <hr />
+          <h2>Enter Project (Trust & Invite Gate)</h2>
+          <form id="enterProjectForm">
+            <label>Project ID <input name="projectId" id="enterProjectId" required placeholder="UUID" /></label>
+            <label>Step-Up 2FA Code <span class="muted">(if trust &lt; 60)</span>
+              <input name="totpCode" placeholder="Optional" />
+            </label>
+            <button type="submit" class="btn btn-secondary full">Enter Project</button>
+          </form>
+          <pre id="enterOutput" class="code-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Invite Token Manager</h2>
+          <form id="createInviteForm">
+            <label>Project ID <input name="projectId" id="inviteProjectId" required placeholder="UUID" /></label>
+            <label>Email <input name="email" type="email" placeholder="teammate@example.com" /></label>
+            <label>Role
+              <select name="role">
+                <option value="DEVELOPER">DEVELOPER</option>
+                <option value="FREELANCER">FREELANCER</option>
+                <option value="ADMIN">ADMIN</option>
+                <option value="VIEWER">VIEWER</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-primary full">Generate Invite Token</button>
+          </form>
+          <pre id="inviteOutput" class="code-box hidden"></pre>
+
+          <hr />
+          <h3>Accept Invite</h3>
+          <form id="acceptInviteForm" class="inline-form">
+            <input name="inviteToken" required placeholder="Paste 64-char invite token" />
+            <button type="submit" class="btn btn-secondary">Accept</button>
+          </form>
+
+          <hr />
+          <h2>Folder / File ACL Check</h2>
+          <form id="aclCheckForm">
+            <label>Project ID <input name="projectId" id="aclProjectId" required placeholder="UUID" /></label>
+            <div class="row-gap">
+              <select name="action">
+                <option value="READ">READ</option>
+                <option value="WRITE">WRITE</option>
+                <option value="DELETE">DELETE</option>
+                <option value="MANAGE_MEMBERS">MANAGE_MEMBERS</option>
+                <option value="DELETE_PROJECT">DELETE_PROJECT</option>
+              </select>
+              <input name="resourcePath" value="src/index.js" placeholder="e.g. .env" />
+            </div>
+            <button type="submit" class="btn btn-ghost full" style="margin-top:8px;">Check Permission</button>
+          </form>
+          <pre id="aclOutput" class="code-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: AUDIT LOG & GUARD -->
+    <section id="tab-audit" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>SHA-256 Hash-Chained Audit Log</h2>
+          <p class="muted">Proves no audit row was altered or deleted in PostgreSQL.</p>
+          <div class="row-gap">
+            <button id="verifyAuditBtn" class="btn btn-primary">Verify Hash Chain</button>
+            <button id="signBatchBtn" class="btn btn-accent">Sign Latest Batch (ML-DSA Hook)</button>
+          </div>
+          <pre id="auditOutput" class="code-box">Click "Verify Hash Chain" to check integrity.</pre>
+        </div>
+
+        <div class="card">
+          <h2>Box 1: Guard & PQC Status</h2>
+          <button id="guardStatusBtn" class="btn btn-ghost">Check Guard Status</button>
+          <pre id="guardStatusOutput" class="code-box"></pre>
+
+          <hr />
+          <h3>Preflight Check (Test Disposable Email)</h3>
+          <form id="guardCheckForm">
+            <label>Email <input name="email" value="bot@mailinator.com" required /></label>
+            <label>Device Fingerprint <input name="deviceFingerprint" value="test-device-1" required /></label>
+            <button type="submit" class="btn btn-secondary full">Run Guard Check</button>
+          </form>
+          <pre id="guardCheckOutput" class="code-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
