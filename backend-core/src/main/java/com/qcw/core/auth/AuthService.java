@@ -229,6 +229,46 @@ public class AuthService {
         });
     }
 
+    public void forgotPassword(String emailRaw, String remoteIp) {
+        if (emailRaw == null || emailRaw.isBlank()) {
+            return;
+        }
+        String email = emailRaw.toLowerCase().trim();
+        userRepository.findByEmailIgnoreCase(email).ifPresent(user -> {
+            String resetToken = UUID.randomUUID().toString();
+            String tokenHash = cryptoService.sha256Hex(resetToken);
+            redisTemplate.opsForValue().set(
+                "qcw:pwd-reset:" + tokenHash,
+                user.getId().toString(),
+                Duration.ofMinutes(30)
+            );
+            emailService.sendPasswordResetEmail(user.getEmail(), user.getFullName(), resetToken);
+            auditLogService.recordEvent(null, user.getId(), "PASSWORD_RESET_REQUESTED", "USER", user.getId().toString(), remoteIp, "{}");
+        });
+    }
+
+    @Transactional
+    public void resetPassword(String rawToken, String newPassword, String remoteIp) {
+        if (rawToken == null || rawToken.isBlank() || newPassword == null || newPassword.length() < 8) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid reset token and password (min 8 chars) required");
+        }
+        String key = "qcw:pwd-reset:" + cryptoService.sha256Hex(rawToken.trim());
+        String userIdStr = redisTemplate.opsForValue().get(key);
+        if (userIdStr == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired password reset token");
+        }
+        redisTemplate.delete(key); // Single-use token
+
+        User user = userRepository.findById(UUID.fromString(userIdStr))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setUpdatedAt(Instant.now());
+        userRepository.save(user);
+
+        lockoutService.resetAttempts(user.getEmail());
+        auditLogService.recordEvent(null, user.getId(), "PASSWORD_RESET_COMPLETED", "USER", user.getId().toString(), remoteIp, "{}");
+    }
+
     @Transactional
     public TotpSetupResponse setupTotp(UUID userId) {
         User user = userRepository.findById(userId)

@@ -54,6 +54,27 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
     }
 
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Map<String, String>> forgotPassword(
+        @RequestBody ForgotPasswordRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        authService.forgotPassword(request.email(), httpRequest.getRemoteAddr());
+        // Always return the same generic message to prevent email enumeration attacks
+        return ResponseEntity.ok(Map.of(
+            "message", "If an account with that email exists, a password reset link/token has been sent."
+        ));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Map<String, String>> resetPassword(
+        @RequestBody ResetPasswordRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        authService.resetPassword(request.token(), request.newPassword(), httpRequest.getRemoteAddr());
+        return ResponseEntity.ok(Map.of("message", "Password has been reset successfully. You can now log in."));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<AuthService.UserProfileResponse> me(Authentication authentication) {
         UUID userId = (UUID) authentication.getPrincipal();
@@ -81,4 +102,6 @@ public class AuthController {
 
     public record RefreshRequest(String refreshToken) {}
     public record TotpEnableRequest(String code) {}
+    public record ForgotPasswordRequest(String email) {}
+    public record ResetPasswordRequest(String token, String newPassword) {}
 }

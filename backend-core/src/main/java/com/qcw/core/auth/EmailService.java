@@ -62,4 +62,23 @@ public class EmailService {
             log.warn("Failed to send new-device alert to {}: {}", toEmail, e.getMessage());
         }
     }
+
+    public void sendPasswordResetEmail(String toEmail, String fullName, String token) {
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromAddress);
+            message.setTo(toEmail);
+            message.setSubject("Reset your Quantum Workspace password");
+            message.setText(
+                "Hi " + fullName + ",\n\n"
+                    + "We received a request to reset your password.\n"
+                    + "Reset Token: " + token + "\n\n"
+                    + "This single-use token expires in 30 minutes.\n"
+                    + "If you did not request this, you can safely ignore this email."
+            );
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.warn("Failed to send password reset email to {}: {}", toEmail, e.getMessage());
+        }
+    }
 }
