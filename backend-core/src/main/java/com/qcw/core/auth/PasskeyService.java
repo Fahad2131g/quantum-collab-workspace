@@ -10,6 +10,7 @@ import com.yubico.webauthn.StartAssertionOptions;
 import com.yubico.webauthn.StartRegistrationOptions;
 import com.yubico.webauthn.data.AuthenticatorAssertionResponse;
 import com.yubico.webauthn.data.AuthenticatorAttestationResponse;
+import com.yubico.webauthn.data.AuthenticatorSelectionCriteria;
 import com.yubico.webauthn.data.ByteArray;
 import com.yubico.webauthn.data.ClientAssertionExtensionOutputs;
 import com.yubico.webauthn.data.ClientRegistrationExtensionOutputs;
@@ -17,6 +18,7 @@ import com.yubico.webauthn.data.PublicKeyCredential;
 import com.yubico.webauthn.data.PublicKeyCredentialCreationOptions;
 import com.yubico.webauthn.data.RelyingPartyIdentity;
 import com.yubico.webauthn.data.UserIdentity;
+import com.yubico.webauthn.data.UserVerificationRequirement;
 import com.yubico.webauthn.exception.AssertionFailedException;
 import com.yubico.webauthn.exception.RegistrationFailedException;
 import org.springframework.beans.factory.annotation.Value;
@@ -92,6 +94,11 @@ public class PasskeyService {
         PublicKeyCredentialCreationOptions options = relyingParty.startRegistration(
             StartRegistrationOptions.builder()
                 .user(userIdentity)
+                .authenticatorSelection(
+                    AuthenticatorSelectionCriteria.builder()
+                        .userVerification(UserVerificationRequirement.REQUIRED)
+                        .build()
+                )
                 .build()
         );
 
@@ -152,6 +159,7 @@ public class PasskeyService {
         AssertionRequest request = relyingParty.startAssertion(
             StartAssertionOptions.builder()
                 .username(email.toLowerCase().trim())
+                .userVerification(UserVerificationRequirement.REQUIRED)
                 .build()
         );
         try {
