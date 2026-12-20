@@ -43,6 +43,12 @@ public class RbacAuditController {
         return ResponseEntity.ok(auditLogService.signLatestBatch());
     }
 
+    @PostMapping("/audit/verify-signature")
+    public ResponseEntity<Map<String, Object>> verifyBatchSignature(@RequestBody VerifySignatureRequest request) {
+        boolean valid = auditLogService.verifyBatchSignature(request.batchRootHash(), request.signature());
+        return ResponseEntity.ok(Map.of("valid", valid, "algorithm", "ML-DSA-65 (NIST FIPS 204)"));
+    }
+
     @GetMapping("/devices")
     public ResponseEntity<List<UserDevice>> listDevices(Authentication auth) {
         UUID userId = (UUID) auth.getPrincipal();
@@ -71,4 +77,5 @@ public class RbacAuditController {
     }
 
     public record AclCheckRequest(UUID projectId, String action, String resourcePath) {}
+    public record VerifySignatureRequest(String batchRootHash, String signature) {}
 }

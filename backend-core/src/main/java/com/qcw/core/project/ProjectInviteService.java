@@ -167,6 +167,78 @@ public class ProjectInviteService {
         return memberRepository.findByProjectIdAndStatus(projectId, "PENDING");
     }
 
+    public List<ProjectMember> listMembers(UUID projectId, UUID actorId) {
+        memberRepository.findByProjectIdAndUserId(projectId, actorId)
+            .filter(m -> "ACTIVE".equals(m.getStatus()))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Not an active project member"));
+        return memberRepository.findByProjectId(projectId);
+    }
+
+    @Transactional
+    public ProjectMember updateMemberRole(UUID projectId, UUID actorId, UUID targetUserId, String newRole) {
+        requireAdmin(projectId, actorId);
+        String role = newRole == null ? "" : newRole.toUpperCase().trim();
+        if (!INVITE_ROLES.contains(role)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role: " + newRole);
+        }
+        ProjectMember target = memberRepository.findByProjectIdAndUserId(projectId, targetUserId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Member not found"));
+        if ("OWNER".equals(target.getRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot change OWNER role directly; use transfer-ownership");
+        }
+        target.setRole(role);
+        return memberRepository.save(target);
+    }
+
+    @Transactional
+    public ProjectMember setMemberStatus(UUID projectId, UUID actorId, UUID targetUserId, String newStatus) {
+        requireAdmin(projectId, actorId);
+        String status = newStatus == null ? "" : newStatus.toUpperCase().trim();
+        if (!Set.of("ACTIVE", "SUSPENDED").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status: " + newStatus);
+        }
+        ProjectMember target = memberRepository.findByProjectIdAndUserId(projectId, targetUserId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Member not found"));
+        if ("OWNER".equals(target.getRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot suspend project OWNER");
+        }
+        target.setStatus(status);
+        return memberRepository.save(target);
+    }
+
+    @Transactional
+    public void removeMember(UUID projectId, UUID actorId, UUID targetUserId) {
+        requireAdmin(projectId, actorId);
+        ProjectMember target = memberRepository.findByProjectIdAndUserId(projectId, targetUserId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Member not found"));
+        if ("OWNER".equals(target.getRole())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot remove project OWNER");
+        }
+        memberRepository.delete(target);
+    }
+
+    @Transactional
+    public Project transferOwnership(UUID projectId, UUID currentOwnerId, UUID newOwnerId) {
+        Project project = projectRepository.findById(projectId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        if (!project.getOwnerId().equals(currentOwnerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the project OWNER can transfer ownership");
+        }
+        ProjectMember oldOwner = memberRepository.findByProjectIdAndUserId(projectId, currentOwnerId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Current owner membership missing"));
+        ProjectMember newOwner = memberRepository.findByProjectIdAndUserId(projectId, newOwnerId)
+            .filter(m -> "ACTIVE".equals(m.getStatus()))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "New owner must be an active member"));
+
+        oldOwner.setRole("ADMIN");
+        newOwner.setRole("OWNER");
+        project.setOwnerId(newOwnerId);
+        project.setUpdatedAt(Instant.now());
+        memberRepository.save(oldOwner);
+        memberRepository.save(newOwner);
+        return projectRepository.save(project);
+    }
+
     /**
      * Exact Box 3 Trust & Invite Gate:
      * 1. Low Trust -> Step-Up 2FA check

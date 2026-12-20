@@ -122,7 +122,62 @@ public class ProjectGateController {
         return ResponseEntity.ok(trustGateService.evaluate(userId, totpCode));
     }
 
+    @GetMapping("/{projectId}/members")
+    public ResponseEntity<List<ProjectMember>> listMembers(
+        Authentication auth,
+        @PathVariable UUID projectId
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(projectInviteService.listMembers(projectId, userId));
+    }
+
+    @PatchMapping("/{projectId}/members/{targetUserId}/role")
+    public ResponseEntity<ProjectMember> updateMemberRole(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @PathVariable UUID targetUserId,
+        @RequestBody UpdateRoleRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(projectInviteService.updateMemberRole(projectId, userId, targetUserId, request.role()));
+    }
+
+    @PatchMapping("/{projectId}/members/{targetUserId}/status")
+    public ResponseEntity<ProjectMember> updateMemberStatus(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @PathVariable UUID targetUserId,
+        @RequestBody UpdateStatusRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(projectInviteService.setMemberStatus(projectId, userId, targetUserId, request.status()));
+    }
+
+    @DeleteMapping("/{projectId}/members/{targetUserId}")
+    public ResponseEntity<Map<String, String>> removeMember(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @PathVariable UUID targetUserId
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        projectInviteService.removeMember(projectId, userId, targetUserId);
+        return ResponseEntity.ok(Map.of("message", "Member removed"));
+    }
+
+    @PostMapping("/{projectId}/transfer-ownership")
+    public ResponseEntity<Project> transferOwnership(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @RequestBody TransferOwnershipRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(projectInviteService.transferOwnership(projectId, userId, request.newOwnerId()));
+    }
+
     public record AcceptInviteRequest(String inviteToken) {}
     public record ReviewJoinRequest(boolean approve, String role) {}
     public record EnterRequest(String totpCode) {}
+    public record UpdateRoleRequest(String role) {}
+    public record UpdateStatusRequest(String status) {}
+    public record TransferOwnershipRequest(UUID newOwnerId) {}
 }

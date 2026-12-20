@@ -1,5 +1,8 @@
 package com.qcw.core.auth;
 
+import com.qcw.core.audit.AuditLogService;
+import com.qcw.core.rbac.DeviceSessionService;
+import com.qcw.core.security.crypto.CryptoService;
 import com.yubico.webauthn.AssertionRequest;
 import com.yubico.webauthn.AssertionResult;
 import com.yubico.webauthn.FinishAssertionOptions;
@@ -47,14 +50,22 @@ public class PasskeyService {
     private final RelyingParty relyingParty;
     private final UserPasskeyRepository passkeyRepository;
     private final UserRepository userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final JwtService jwtService;
+    private final CryptoService cryptoService;
+    private final AuditLogService auditLogService;
+    private final DeviceSessionService deviceSessionService;
     private final StringRedisTemplate redisTemplate;
 
     public PasskeyService(
         JpaCredentialRepository credentialRepository,
         UserPasskeyRepository passkeyRepository,
         UserRepository userRepository,
+        RefreshTokenRepository refreshTokenRepository,
         JwtService jwtService,
+        CryptoService cryptoService,
+        AuditLogService auditLogService,
+        DeviceSessionService deviceSessionService,
         StringRedisTemplate redisTemplate,
         @Value("${qcw.security.webauthn.rp-id:localhost}") String rpId,
         @Value("${qcw.security.webauthn.rp-name:Quantum Workspace}") String rpName,
@@ -62,7 +73,11 @@ public class PasskeyService {
     ) {
         this.passkeyRepository = passkeyRepository;
         this.userRepository = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
         this.jwtService = jwtService;
+        this.cryptoService = cryptoService;
+        this.auditLogService = auditLogService;
+        this.deviceSessionService = deviceSessionService;
         this.redisTemplate = redisTemplate;
 
         RelyingPartyIdentity rpIdentity = RelyingPartyIdentity.builder()
@@ -211,9 +226,24 @@ public class PasskeyService {
             User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
             String accessToken = jwtService.generateAccessToken(user);
+            String rawRefresh = jwtService.generateRefreshToken();
+            String refreshHash = cryptoService.sha256Hex(rawRefresh);
+            long refreshMs = jwtService.getRefreshExpirationMs();
+
+            RefreshToken rt = new RefreshToken();
+            rt.setUserId(user.getId());
+            rt.setTokenHash(refreshHash);
+            rt.setFamilyId(UUID.randomUUID());
+            rt.setExpiresAt(Instant.now().plusMillis(refreshMs));
+            refreshTokenRepository.save(rt);
+            redisTemplate.opsForValue().set("qcw:rt:" + refreshHash, user.getId().toString(), Duration.ofMillis(refreshMs));
+
+            deviceSessionService.recordDeviceLogin(user.getId(), "passkey|" + credId, "WebAuthn Passkey", "local");
+            auditLogService.recordEvent(null, user.getId(), "PASSKEY_LOGIN_SUCCESS", "USER", user.getId().toString(), null, "{}");
 
             return Map.of(
                 "accessToken", accessToken,
+                "refreshToken", rawRefresh,
                 "tokenType", "Bearer",
                 "expiresInSeconds", jwtService.getAccessExpirationSeconds(),
                 "authMethod", "WEBAUTHN_FIDO2_VERIFIED"

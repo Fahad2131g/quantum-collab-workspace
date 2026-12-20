@@ -86,9 +86,17 @@ public class AuditLogService {
             .map(AuditLog::getRecordHash)
             .orElse(GENESIS_HASH);
         String signature = batchSigner.signBatch(latestHash);
-        return new SignedBatchResult(latestHash, signature, batchSigner.getAlgorithm());
+        String pubKey = (batchSigner instanceof MlDsaBatchSigner mlDsa) ? mlDsa.getPublicKeyBase64() : null;
+        return new SignedBatchResult(latestHash, signature, batchSigner.getAlgorithm(), pubKey);
+    }
+
+    public boolean verifyBatchSignature(String batchRootHash, String signatureBase64) {
+        if (batchSigner instanceof MlDsaBatchSigner mlDsa) {
+            return mlDsa.verifyBatch(batchRootHash, signatureBase64);
+        }
+        return false;
     }
 
     public record ChainVerificationResult(boolean valid, int totalRecords, Long brokenAtId, String status) {}
-    public record SignedBatchResult(String batchRootHash, String signature, String algorithm) {}
+    public record SignedBatchResult(String batchRootHash, String signature, String algorithm, String publicKeyBase64) {}
 }
