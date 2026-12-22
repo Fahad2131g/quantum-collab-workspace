@@ -3,6 +3,7 @@ package com.qcw.core.files;
 import com.qcw.core.activity.ActivityEvent;
 import com.qcw.core.activity.ActivityEventRepository;
 import com.qcw.core.audit.AuditLogService;
+import com.qcw.core.ide.CodeSecurityScannerService;
 import com.qcw.core.rbac.AclService;
 import com.qcw.core.security.crypto.CryptoService;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,7 @@ public class WorkspaceFileService {
     private final AclService aclService;
     private final AuditLogService auditLogService;
     private final CryptoService cryptoService;
+    private final CodeSecurityScannerService scannerService;
 
     public WorkspaceFileService(
         WorkspaceFileRepository fileRepository,
@@ -38,7 +40,8 @@ public class WorkspaceFileService {
         MinioStorageService minioStorageService,
         AclService aclService,
         AuditLogService auditLogService,
-        CryptoService cryptoService
+        CryptoService cryptoService,
+        CodeSecurityScannerService scannerService
     ) {
         this.fileRepository = fileRepository;
         this.versionRepository = versionRepository;
@@ -47,6 +50,7 @@ public class WorkspaceFileService {
         this.aclService = aclService;
         this.auditLogService = auditLogService;
         this.cryptoService = cryptoService;
+        this.scannerService = scannerService;
     }
 
     public List<WorkspaceFile> listFiles(UUID projectId, UUID userId) {
@@ -79,6 +83,27 @@ public class WorkspaceFileService {
     public WorkspaceFile saveFile(UUID projectId, UUID userId, String rawPath, byte[] content, String contentType) {
         String path = sanitizePath(rawPath);
         requirePermission(projectId, userId, "WRITE", path);
+
+        // Auto Secret & Static Code Scan before persisting
+        List<CodeSecurityScannerService.ScanHit> scanHits = scannerService.scanBytes(content);
+        List<CodeSecurityScannerService.ScanHit> criticalSecrets = scanHits.stream()
+            .filter(h -> "SECRET".equals(h.category()) && "CRITICAL".equals(h.severity()))
+            .toList();
+        if (!criticalSecrets.isEmpty()) {
+            auditLogService.recordEvent(
+                projectId,
+                userId,
+                "SECRET_LEAK_BLOCKED",
+                "FILE",
+                path,
+                null,
+                "{\"ruleId\":\"" + criticalSecrets.get(0).ruleId() + "\",\"line\":" + criticalSecrets.get(0).lineNumber() + "}"
+            );
+            throw new ResponseStatusException(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                "SECRET_SCAN_BLOCKED: " + criticalSecrets.get(0).message() + " (line " + criticalSecrets.get(0).lineNumber() + ")"
+            );
+        }
 
         WorkspaceFile file = fileRepository.findByProjectIdAndPath(projectId, path).orElse(null);
         int nextVersion;
@@ -118,6 +143,7 @@ public class WorkspaceFileService {
         version.setCreatedBy(userId);
         versionRepository.save(version);
 
+        scannerService.saveFindings(projectId, file.getId(), nextVersion, userId, scanHits);
         recordActivity(projectId, userId, "FILE_SAVED", "{\"path\":\"" + path + "\",\"version\":" + nextVersion + "}");
         auditLogService.recordEvent(projectId, userId, "FILE_SAVED", "FILE", file.getId().toString(), null, "{\"path\":\"" + path + "\",\"version\":" + nextVersion + "}");
         return file;

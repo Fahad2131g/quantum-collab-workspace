@@ -1,15 +1,17 @@
 {
   "name": "qcw-collab-service",
-  "version": "0.1.0",
-  "description": "Yjs WebSocket CRDT real-time collaboration service",
+  "version": "0.2.0",
+  "description": "Authenticated Yjs WebSocket CRDT real-time collaboration service with RBAC & persistence",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js"
   },
   "dependencies": {
+    "jsonwebtoken": "^9.0.2",
+    "lib0": "^0.2.99",
     "ws": "^8.18.0",
-    "y-websocket": "^2.0.4",
+    "y-protocols": "^1.0.6",
     "yjs": "^13.6.20"
   }
 }

@@ -21,6 +21,7 @@ node_modules/
 frontend/.next/
 frontend/out/
 collab-service/dist/
+collab-service/data/
 npm-debug.log*
 
 # Python
