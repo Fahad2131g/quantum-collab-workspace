@@ -8,9 +8,7 @@ import com.qcw.core.security.crypto.SecretEncryptionService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
@@ -28,15 +26,18 @@ public class GitHubController {
 
     private final UserOAuthAccountRepository oauthAccountRepository;
     private final SecretEncryptionService secretEncryptionService;
+    private final GitHubSyncService gitHubSyncService;
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public GitHubController(
         UserOAuthAccountRepository oauthAccountRepository,
-        SecretEncryptionService secretEncryptionService
+        SecretEncryptionService secretEncryptionService,
+        GitHubSyncService gitHubSyncService
     ) {
         this.oauthAccountRepository = oauthAccountRepository;
         this.secretEncryptionService = secretEncryptionService;
+        this.gitHubSyncService = gitHubSyncService;
     }
 
     @GetMapping("/repos")
@@ -83,4 +84,55 @@ public class GitHubController {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Failed to fetch GitHub repos: " + e.getMessage(), e);
         }
     }
+
+    @GetMapping("/projects/{projectId}/link")
+    public ResponseEntity<ProjectGitHubLink> getProjectLink(
+        Authentication auth,
+        @PathVariable UUID projectId
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(gitHubSyncService.getLink(projectId, userId));
+    }
+
+    @PostMapping("/projects/{projectId}/import")
+    public ResponseEntity<GitHubSyncService.ImportResult> importRepo(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @RequestBody ImportRepoRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(gitHubSyncService.importRepo(projectId, userId, request.repoFullName(), request.branch()));
+    }
+
+    @PostMapping("/projects/{projectId}/push")
+    public ResponseEntity<GitHubSyncService.PushResult> pushWorkspace(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @RequestBody PushRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(gitHubSyncService.commitAndPush(projectId, userId, request.commitMessage(), request.branch()));
+    }
+
+    @PostMapping("/projects/{projectId}/pr")
+    public ResponseEntity<Map<String, Object>> createPr(
+        Authentication auth,
+        @PathVariable UUID projectId,
+        @RequestBody GitHubSyncService.CreatePrRequest request
+    ) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(gitHubSyncService.createPullRequest(projectId, userId, request));
+    }
+
+    @PostMapping("/webhook")
+    public ResponseEntity<Map<String, Object>> webhook(
+        @RequestHeader(value = "X-GitHub-Event", required = false) String eventType,
+        @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
+        @RequestBody String rawPayload
+    ) {
+        return ResponseEntity.ok(gitHubSyncService.processWebhook(eventType, signature, rawPayload));
+    }
+
+    public record ImportRepoRequest(String repoFullName, String branch) {}
+    public record PushRequest(String commitMessage, String branch) {}
 }

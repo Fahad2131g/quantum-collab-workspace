@@ -84,3 +84,5 @@ qcw:
       access-key: ${MINIO_ROOT_USER:qcw_minio_admin}
       secret-key: ${MINIO_ROOT_PASSWORD:qcw_minio_password}
       bucket: ${MINIO_BUCKET:qcw-projects}
+  github:
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET:dev-webhook-secret}
