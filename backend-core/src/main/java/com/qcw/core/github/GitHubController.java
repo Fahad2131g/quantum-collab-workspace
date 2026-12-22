@@ -58,6 +58,12 @@ public class GitHubController {
                 .GET()
                 .build();
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 401) {
+                throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "GitHub token expired or revoked. Please Sign Out and click 'Continue with GitHub' to reconnect."
+                );
+            }
             if (res.statusCode() >= 400) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "GitHub API error: " + res.body());
             }
