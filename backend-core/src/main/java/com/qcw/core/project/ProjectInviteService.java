@@ -39,6 +39,13 @@ public class ProjectInviteService {
         this.cryptoService = cryptoService;
     }
 
+    public List<Project> listMyProjects(UUID userId) {
+        List<UUID> projectIds = memberRepository.findByUserIdAndStatus(userId, "ACTIVE").stream()
+            .map(ProjectMember::getProjectId)
+            .toList();
+        return projectRepository.findAllById(projectIds);
+    }
+
     @Transactional
     public Project createProject(UUID ownerId, CreateProjectRequest req) {
         String slug = req.slug().toLowerCase().trim();

@@ -9,4 +9,5 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
     Optional<ProjectMember> findByProjectIdAndUserId(UUID projectId, UUID userId);
     List<ProjectMember> findByProjectIdAndStatus(UUID projectId, String status);
     List<ProjectMember> findByProjectId(UUID projectId);
+    List<ProjectMember> findByUserIdAndStatus(UUID userId, String status);
 }

@@ -3,231 +3,365 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Quantum Workspace — Prototype UI</title>
+  <title>Quantum Workspace — Secure Collaborative IDE</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min/vs/loader.min.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="dot"></span>
-      <div>
-        <h1>Quantum-Secure Workspace</h1>
-        <p class="subtitle">FYP-1 Temporary Prototype UI (All 4 Security Boxes)</p>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <span id="sessionBadge" class="badge badge-muted">Logged Out</span>
-      <a href="http://localhost:8025" target="_blank" class="btn btn-ghost">Mailpit Inbox</a>
-      <a href="http://localhost:8080/swagger-ui.html" target="_blank" class="btn btn-ghost">Swagger UI</a>
-      <button id="logoutBtn" class="btn btn-danger hidden">Logout</button>
-    </div>
-  </header>
+  <div id="toastContainer" class="toast-container"></div>
 
-  <main class="container">
-    <nav class="tabs">
-      <button class="tab active" data-tab="auth">1. Auth & Passkeys</button>
-      <button class="tab" data-tab="security">2. 2FA, Passkey & Devices</button>
-      <button class="tab" data-tab="projects">3. Projects, Invites & ACL</button>
-      <button class="tab" data-tab="audit">4. Audit Log & Guard</button>
-    </nav>
-
-    <div id="alertBox" class="alert hidden"></div>
-
-    <!-- TAB 1: AUTH -->
-    <section id="tab-auth" class="tab-panel active">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Register Account</h2>
-          <p class="muted">Runs Box 1 checks (disposable email, device limit) + Argon2 hashing + Mailpit email.</p>
-          <form id="registerForm">
-            <label>Full Name <input name="fullName" required placeholder="Fahad Hassan" /></label>
-            <label>Username <input name="username" required placeholder="fahad2026" /></label>
-            <label>Email <input name="email" type="email" required placeholder="fahad@example.com" /></label>
-            <label>Password <input name="password" type="password" required placeholder="StrongPass#2026" /></label>
-            <label>Device Fingerprint <input name="deviceFingerprint" id="regDeviceFp" required /></label>
-            <button type="submit" class="btn btn-primary full">Register</button>
-          </form>
-
-          <hr />
-          <h3>Verify Email Token</h3>
-          <form id="verifyForm" class="inline-form">
-            <input name="token" required placeholder="Paste token from Mailpit (localhost:8025)" />
-            <button type="submit" class="btn btn-secondary">Verify</button>
-          </form>
+  <!-- ================= AUTH VIEW (SHOWN WHEN LOGGED OUT) ================= -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="logo-orb"></div>
+        <div>
+          <h1>Quantum Workspace</h1>
+          <p>Post-Quantum Secure Collaborative IDE</p>
         </div>
+      </div>
 
-        <div class="card">
-          <h2>Login</h2>
-          <p class="muted">Argon2 check + Account Lockout + Optional TOTP 2FA + Real FIDO2 Passkey login.</p>
-          <form id="loginForm">
-            <label>Email <input name="email" id="loginEmail" type="email" required placeholder="fahad@example.com" /></label>
-            <label>Password <input name="password" type="password" required placeholder="StrongPass#2026" /></label>
-            <label>TOTP / Recovery Code <span class="muted">(if 2FA enabled)</span>
-              <input name="totpCode" placeholder="123456" />
-            </label>
-            <label>Device Fingerprint <input name="deviceFingerprint" id="loginDeviceFp" required /></label>
-            <button type="submit" class="btn btn-primary full">Login with Password</button>
-          </form>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-tab="login">Sign In</button>
+        <button class="auth-tab" data-auth-tab="register">Create Account</button>
+        <button class="auth-tab" data-auth-tab="reset">Reset Password</button>
+      </div>
 
-          <hr />
-          <h3>Passwordless Login (Fingerprint / Face ID)</h3>
-          <p class="muted">Triggers real Windows Hello / Touch ID / Face ID via WebAuthn.</p>
-          <button id="passkeyLoginBtn" type="button" class="btn btn-accent full">Sign in with Passkey</button>
+      <!-- SIGN IN -->
+      <form id="loginForm" class="auth-panel active">
+        <label>Email
+          <input name="email" id="loginEmail" type="email" required placeholder="you@company.com" />
+        </label>
+        <label>Password
+          <input name="password" type="password" required placeholder="••••••••" />
+        </label>
+        <label id="totpLoginWrap">2FA Code <span class="hint">(only if 2FA enabled)</span>
+          <input name="totpCode" placeholder="6-digit code or recovery code" />
+        </label>
+        <button type="submit" class="btn btn-primary full">Sign In</button>
 
-          <hr />
-          <h3>OAuth2 Providers</h3>
-          <div class="row-gap">
-            <button id="oauthGithubBtn" type="button" class="btn btn-secondary">Continue with GitHub</button>
-            <button id="oauthGoogleBtn" type="button" class="btn btn-ghost">Continue with Google</button>
+        <div class="divider"><span>or continue with</span></div>
+
+        <button id="passkeyLoginBtn" type="button" class="btn btn-passkey full">
+          Sign in with Fingerprint / Face ID
+        </button>
+
+        <div class="oauth-row">
+          <button id="oauthGithubBtn" type="button" class="btn btn-outline">GitHub</button>
+          <button id="oauthGoogleBtn" type="button" class="btn btn-outline">Google</button>
+        </div>
+      </form>
+
+      <!-- REGISTER -->
+      <form id="registerForm" class="auth-panel">
+        <label>Full Name
+          <input name="fullName" required placeholder="Fahad Hassan" />
+        </label>
+        <label>Username
+          <input name="username" required placeholder="fahad" />
+        </label>
+        <label>Email
+          <input name="email" type="email" required placeholder="you@company.com" />
+        </label>
+        <label>Password
+          <input name="password" type="password" required minlength="8" placeholder="Min 8 characters" />
+        </label>
+        <button type="submit" class="btn btn-primary full">Create Account</button>
+
+        <div class="verify-inline">
+          <p class="hint">Already registered? Paste your email verification token:</p>
+          <div class="inline-row">
+            <input id="verifyTokenInput" placeholder="Verification token" />
+            <button id="verifyEmailBtn" type="button" class="btn btn-secondary">Verify</button>
           </div>
-          <pre id="oauthOutput" class="code-box hidden"></pre>
         </div>
+      </form>
+
+      <!-- RESET PASSWORD -->
+      <div id="resetPanel" class="auth-panel">
+        <form id="forgotForm">
+          <label>Account Email
+            <input name="email" type="email" required placeholder="you@company.com" />
+          </label>
+          <button type="submit" class="btn btn-secondary full">Send Reset Token</button>
+        </form>
+        <hr />
+        <form id="resetConfirmForm">
+          <label>Reset Token
+            <input name="token" required placeholder="Paste token from email" />
+          </label>
+          <label>New Password
+            <input name="newPassword" type="password" required minlength="8" placeholder="New password" />
+          </label>
+          <button type="submit" class="btn btn-primary full">Update Password</button>
+        </form>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- TAB 2: SECURITY -->
-    <section id="tab-security" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Profile & Trust Score</h2>
-          <button id="refreshMeBtn" class="btn btn-ghost">Refresh Profile</button>
-          <pre id="profileOutput" class="code-box">Log in first to view profile.</pre>
-
-          <hr />
-          <h2>TOTP 2FA Setup</h2>
-          <button id="setup2faBtn" class="btn btn-primary">Generate 2FA Secret</button>
-          <pre id="totpSetupOutput" class="code-box hidden"></pre>
-          <form id="enable2faForm" class="inline-form" style="margin-top:10px;">
-            <input name="code" required placeholder="Enter 6-digit code from app" />
-            <button type="submit" class="btn btn-secondary">Enable 2FA</button>
-          </form>
-          <pre id="recoveryOutput" class="code-box hidden"></pre>
-        </div>
-
-        <div class="card">
-          <h2>WebAuthn Passkeys (Face ID / Fingerprint)</h2>
-          <p class="muted">Creates a real hardware/device key pair. Private key never leaves your device.</p>
-          <form id="registerPasskeyForm" class="inline-form">
-            <input name="deviceName" placeholder="My Windows Laptop" required />
-            <button type="submit" class="btn btn-accent">Register Passkey</button>
-          </form>
-          <button id="listPasskeysBtn" class="btn btn-ghost" style="margin-top:10px;">Refresh Passkeys</button>
-          <pre id="passkeyListOutput" class="code-box">No passkeys loaded.</pre>
-
-          <hr />
-          <h2>Active Devices & Sessions</h2>
-          <button id="listDevicesBtn" class="btn btn-ghost">Refresh Devices</button>
-          <div id="devicesList" class="list-box">Log in first to view devices.</div>
-        </div>
+  <!-- ================= WORKSPACE SHELL (SHOWN AFTER LOGIN) ================= -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- TOP BAR -->
+    <header class="ide-topbar">
+      <div class="topbar-left">
+        <div class="logo-orb small"></div>
+        <span class="brand-title">Quantum Workspace</span>
+        <select id="projectSelect" class="project-select"></select>
+        <button id="openNewProjectBtn" class="btn btn-sm btn-primary">+ New Project</button>
+        <button id="openJoinInviteBtn" class="btn btn-sm btn-outline">Join Invite</button>
       </div>
-    </section>
+      <div class="topbar-right">
+        <span id="pqcBadge" class="pill pill-green" title="NIST Post-Quantum Cryptography Active">ML-KEM-768 + ML-DSA-65</span>
+        <button id="notifBtn" class="btn btn-sm btn-outline">Alerts <span id="notifCount" class="count-dot hidden">0</span></button>
+        <button id="accountSecBtn" class="btn btn-sm btn-outline">Account &amp; 2FA</button>
+        <span id="userChip" class="user-chip">User</span>
+        <button id="logoutBtn" class="btn btn-sm btn-danger">Sign Out</button>
+      </div>
+    </header>
 
-    <!-- TAB 3: PROJECTS, INVITES & ACL -->
-    <section id="tab-projects" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Create Invite-Only Project</h2>
-          <form id="createProjectForm">
-            <label>Project Name <input name="name" required placeholder="My FYP Workspace" /></label>
-            <label>Slug <input name="slug" required placeholder="my-fyp-workspace" /></label>
-            <label>Description <input name="description" placeholder="Collaborative secure project" /></label>
-            <button type="submit" class="btn btn-primary full">Create Project</button>
-          </form>
-          <pre id="projectOutput" class="code-box hidden"></pre>
+    <div class="ide-body">
+      <!-- LEFT ACTIVITY RAIL -->
+      <aside class="activity-rail">
+        <button class="rail-btn active" data-view="ide" title="Code IDE & Files">
+          <span class="rail-icon">{ }</span>
+          <span class="rail-label">IDE</span>
+        </button>
+        <button class="rail-btn" data-view="vault" title="Post-Quantum Secret Vault">
+          <span class="rail-icon">Key</span>
+          <span class="rail-label">Vault</span>
+        </button>
+        <button class="rail-btn" data-view="tasks" title="Kanban & Task Board">
+          <span class="rail-icon">Task</span>
+          <span class="rail-label">Tasks</span>
+        </button>
+        <button class="rail-btn" data-view="comms" title="Team Chat & Notes">
+          <span class="rail-icon">Chat</span>
+          <span class="rail-label">Comms</span>
+        </button>
+        <button class="rail-btn" data-view="analytics" title="Contribution Engine">
+          <span class="rail-icon">Stat</span>
+          <span class="rail-label">Team</span>
+        </button>
+        <button class="rail-btn" data-view="security" title="Members, Invites & Audit">
+          <span class="rail-icon">Sec</span>
+          <span class="rail-label">Audit</span>
+        </button>
+      </aside>
 
-          <hr />
-          <h2>Enter Project (Trust & Invite Gate)</h2>
-          <form id="enterProjectForm">
-            <label>Project ID <input name="projectId" id="enterProjectId" required placeholder="UUID" /></label>
-            <label>Step-Up 2FA Code <span class="muted">(if trust &lt; 60)</span>
-              <input name="totpCode" placeholder="Optional" />
-            </label>
-            <button type="submit" class="btn btn-secondary full">Enter Project</button>
-          </form>
-          <pre id="enterOutput" class="code-box hidden"></pre>
-        </div>
+      <!-- MAIN WORKSPACE AREA -->
+      <main class="workspace-main">
+        <!-- VIEW 1: IDE & EXPLORER -->
+        <section id="view-ide" class="view-panel active">
+          <div class="ide-layout">
+            <!-- File Explorer -->
+            <div class="explorer-pane">
+              <div class="pane-header">
+                <span>EXPLORER</span>
+                <div class="pane-actions">
+                  <button id="newFileBtn" class="icon-btn" title="New File">+File</button>
+                  <button id="newFolderBtn" class="icon-btn" title="New Folder">+Dir</button>
+                  <button id="exportZipBtn" class="icon-btn" title="Download ZIP">ZIP</button>
+                </div>
+              </div>
+              <div id="fileTree" class="file-tree">
+                <div class="empty-hint">Select or create a project to view files.</div>
+              </div>
 
-        <div class="card">
-          <h2>Invite Token Manager</h2>
-          <form id="createInviteForm">
-            <label>Project ID <input name="projectId" id="inviteProjectId" required placeholder="UUID" /></label>
-            <label>Email <input name="email" type="email" placeholder="teammate@example.com" /></label>
-            <label>Role
-              <select name="role">
-                <option value="DEVELOPER">DEVELOPER</option>
-                <option value="FREELANCER">FREELANCER</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="VIEWER">VIEWER</option>
-              </select>
-            </label>
-            <button type="submit" class="btn btn-primary full">Generate Invite Token</button>
-          </form>
-          <pre id="inviteOutput" class="code-box hidden"></pre>
-
-          <hr />
-          <h3>Accept Invite</h3>
-          <form id="acceptInviteForm" class="inline-form">
-            <input name="inviteToken" required placeholder="Paste 64-char invite token" />
-            <button type="submit" class="btn btn-secondary">Accept</button>
-          </form>
-
-          <hr />
-          <h2>My GitHub Repositories</h2>
-          <p class="muted">Requires signing in with GitHub (scope: <code>repo</code>).</p>
-          <button id="loadGithubReposBtn" type="button" class="btn btn-accent full">Load My GitHub Repos</button>
-          <pre id="githubReposOutput" class="code-box hidden"></pre>
-
-          <hr />
-          <h2>Folder / File ACL Check</h2>
-          <form id="aclCheckForm">
-            <label>Project ID <input name="projectId" id="aclProjectId" required placeholder="UUID" /></label>
-            <div class="row-gap">
-              <select name="action">
-                <option value="READ">READ</option>
-                <option value="WRITE">WRITE</option>
-                <option value="DELETE">DELETE</option>
-                <option value="MANAGE_MEMBERS">MANAGE_MEMBERS</option>
-                <option value="DELETE_PROJECT">DELETE_PROJECT</option>
-              </select>
-              <input name="resourcePath" value="src/index.js" placeholder="e.g. .env" />
+              <div class="github-box">
+                <div class="pane-header"><span>GITHUB SYNC</span></div>
+                <div class="github-actions">
+                  <button id="openGithubModalBtn" class="btn btn-sm btn-outline full">Import / Link Repo</button>
+                  <button id="pushGithubBtn" class="btn btn-sm btn-secondary full">Commit &amp; Push</button>
+                </div>
+              </div>
             </div>
-            <button type="submit" class="btn btn-ghost full" style="margin-top:8px;">Check Permission</button>
-          </form>
-          <pre id="aclOutput" class="code-box hidden"></pre>
-        </div>
-      </div>
-    </section>
 
-    <!-- TAB 4: AUDIT LOG & GUARD -->
-    <section id="tab-audit" class="tab-panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>SHA-256 Hash-Chained Audit Log</h2>
-          <p class="muted">Proves no audit row was altered or deleted in PostgreSQL.</p>
-          <div class="row-gap">
-            <button id="verifyAuditBtn" class="btn btn-primary">Verify Hash Chain</button>
-            <button id="signBatchBtn" class="btn btn-accent">Sign Latest Batch (ML-DSA Hook)</button>
+            <!-- Monaco Editor Center -->
+            <div class="editor-pane">
+              <div class="editor-toolbar">
+                <div class="file-tab" id="activeFileTab">No file open</div>
+                <div class="editor-actions">
+                  <span id="collabStatus" class="pill pill-muted">Collab Ready</span>
+                  <button id="formatCodeBtn" class="btn btn-sm btn-outline">Format</button>
+                  <button id="saveFileBtn" class="btn btn-sm btn-primary">Save &amp; Scan</button>
+                </div>
+              </div>
+              <div id="monacoContainer" class="monaco-container"></div>
+              <div id="scanBanner" class="scan-banner hidden"></div>
+            </div>
+
+            <!-- Right Side Panel: Comments & Versions -->
+            <div class="inspector-pane">
+              <div class="inspector-tabs">
+                <button class="insp-tab active" data-insp="comments">Comments</button>
+                <button class="insp-tab" data-insp="versions">Versions</button>
+                <button class="insp-tab" data-insp="scans">Scans</button>
+              </div>
+
+              <div id="insp-comments" class="insp-panel active">
+                <form id="addCommentForm" class="stack-form">
+                  <div class="inline-row">
+                    <input name="lineNumber" type="number" min="1" value="1" style="max-width:75px;" />
+                    <input name="body" required placeholder="Add line comment..." />
+                  </div>
+                  <button type="submit" class="btn btn-sm btn-primary full">Post Comment</button>
+                </form>
+                <div id="commentsList" class="item-list"></div>
+              </div>
+
+              <div id="insp-versions" class="insp-panel">
+                <div id="versionsList" class="item-list">Open a file to view version history.</div>
+              </div>
+
+              <div id="insp-scans" class="insp-panel">
+                <div id="scansList" class="item-list">No scan findings for this file.</div>
+              </div>
+            </div>
           </div>
-          <pre id="auditOutput" class="code-box">Click "Verify Hash Chain" to check integrity.</pre>
-        </div>
+        </section>
 
-        <div class="card">
-          <h2>Box 1: Guard & PQC Status</h2>
-          <button id="guardStatusBtn" class="btn btn-ghost">Check Guard Status</button>
-          <pre id="guardStatusOutput" class="code-box"></pre>
+        <!-- VIEW 2: SECRET VAULT -->
+        <section id="view-vault" class="view-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Post-Quantum Secret Vault</h2>
+              <p class="muted" id="vaultAlgoText">Protected with ML-KEM-768 (NIST FIPS 203) + AES-256-GCM</p>
+            </div>
+            <button id="openAddSecretBtn" class="btn btn-primary">+ Add Secret</button>
+          </div>
+          <div class="card">
+            <table class="data-table">
+              <thead>
+                <tr><th>Key</th><th>Value</th><th>Description</th><th>Updated</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="vaultTableBody">
+                <tr><td colspan="5" class="muted">No secrets stored yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-          <hr />
-          <h3>Preflight Check (Test Disposable Email)</h3>
-          <form id="guardCheckForm">
-            <label>Email <input name="email" value="bot@mailinator.com" required /></label>
-            <label>Device Fingerprint <input name="deviceFingerprint" value="test-device-1" required /></label>
-            <button type="submit" class="btn btn-secondary full">Run Guard Check</button>
-          </form>
-          <pre id="guardCheckOutput" class="code-box hidden"></pre>
-        </div>
+        <!-- VIEW 3: KANBAN TASK BOARD -->
+        <section id="view-tasks" class="view-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Project Task Board</h2>
+              <p class="muted">Supports Task Prerequisite Locks, Time Tracking &amp; 2-Way GitHub Issue Sync</p>
+            </div>
+            <div class="row-actions">
+              <button id="importIssuesBtn" class="btn btn-outline">Import GitHub Issues</button>
+              <button id="openNewTaskBtn" class="btn btn-primary">+ New Task</button>
+            </div>
+          </div>
+          <div class="kanban-grid">
+            <div class="kanban-col"><h3>To Do</h3><div id="col-TODO" class="kanban-list"></div></div>
+            <div class="kanban-col"><h3>In Progress</h3><div id="col-IN_PROGRESS" class="kanban-list"></div></div>
+            <div class="kanban-col"><h3>Review</h3><div id="col-REVIEW" class="kanban-list"></div></div>
+            <div class="kanban-col"><h3>Done</h3><div id="col-DONE" class="kanban-list"></div></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: COMMS & NOTES -->
+        <section id="view-comms" class="view-panel">
+          <div class="split-2">
+            <div class="card flex-col">
+              <div class="card-head">
+                <h3>Team Chat</h3>
+                <span class="muted">Use @username to notify</span>
+              </div>
+              <div id="chatMessages" class="chat-feed"></div>
+              <form id="chatForm" class="inline-row" style="margin-top:10px;">
+                <input name="body" required placeholder="Message team (e.g. @fahad check app.js)..." />
+                <button type="submit" class="btn btn-primary">Send</button>
+              </form>
+            </div>
+            <div class="card flex-col">
+              <div class="card-head">
+                <h3>Shared Project Notes</h3>
+                <button id="saveNoteBtn" class="btn btn-sm btn-primary">Save Note</button>
+              </div>
+              <input id="noteTitle" placeholder="Note title (e.g. Sprint Plan)" style="margin-bottom:8px;" />
+              <textarea id="noteContent" class="note-area" placeholder="Write shared team notes..."></textarea>
+              <div id="notesHistory" class="item-list" style="margin-top:10px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: CONTRIBUTION ENGINE -->
+        <section id="view-analytics" class="view-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Team Contribution Engine</h2>
+              <p class="muted" id="contribDisclaimer">Explainable activity metrics &amp; fair pay-split</p>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-outline" onclick="exportReport('csv')">Export CSV</button>
+              <button class="btn btn-outline" onclick="exportReport('xlsx')">Export Excel</button>
+              <button class="btn btn-primary" onclick="exportReport('pdf')">Export PDF</button>
+            </div>
+          </div>
+          <div id="contribCards" class="contrib-grid"></div>
+          <div class="split-2" style="margin-top:16px;">
+            <div class="card">
+              <h3>Freelancer Pay-Split Calculator</h3>
+              <div class="inline-row">
+                <input id="budgetInput" type="number" value="1000" min="1" />
+                <button id="calcSplitBtn" class="btn btn-secondary">Calculate Split</button>
+              </div>
+              <div id="paySplitList" class="item-list" style="margin-top:10px;"></div>
+            </div>
+            <div class="card">
+              <h3>Score Disputes</h3>
+              <form id="disputeForm" class="inline-row">
+                <input name="reason" required placeholder="Reason for score review..." />
+                <button type="submit" class="btn btn-outline">Open Dispute</button>
+              </form>
+              <div id="disputesList" class="item-list" style="margin-top:10px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: SECURITY, MEMBERS & AUDIT -->
+        <section id="view-security" class="view-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Access Control &amp; Tamper-Proof Audit Log</h2>
+              <p class="muted">SHA-256 Hash Chain + Post-Quantum ML-DSA-65 Signatures</p>
+            </div>
+            <div class="row-actions">
+              <span id="chainBadge" class="pill pill-muted">Checking...</span>
+              <button id="verifyChainBtn" class="btn btn-outline">Verify Integrity</button>
+              <button id="signBatchBtn" class="btn btn-primary">Sign Batch (ML-DSA-65)</button>
+            </div>
+          </div>
+          <div class="split-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Project Members &amp; Invites</h3>
+                <button id="createInviteBtn" class="btn btn-sm btn-primary">+ Invite</button>
+              </div>
+              <div id="membersList" class="item-list"></div>
+            </div>
+            <div class="card">
+              <h3>Recent Security Audit Events</h3>
+              <div id="auditList" class="item-list"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================= MODALS ================= -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">Modal</h3>
+        <button id="modalCloseBtn" class="icon-btn">✕</button>
       </div>
-    </section>
-  </main>
+      <div id="modalBody"></div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

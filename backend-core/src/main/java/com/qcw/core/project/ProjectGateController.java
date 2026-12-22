@@ -25,6 +25,12 @@ public class ProjectGateController {
         this.trustGateService = trustGateService;
     }
 
+    @GetMapping
+    public ResponseEntity<List<Project>> listMyProjects(Authentication auth) {
+        UUID userId = (UUID) auth.getPrincipal();
+        return ResponseEntity.ok(projectInviteService.listMyProjects(userId));
+    }
+
     @PostMapping
     public ResponseEntity<Project> createProject(
         Authentication auth,
