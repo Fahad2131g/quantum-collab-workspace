@@ -81,4 +81,17 @@ public class EmailService {
             log.warn("Failed to send password reset email to {}: {}", toEmail, e.getMessage());
         }
     }
+
+    public void sendNotificationEmail(String toEmail, String subject, String body) {
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromAddress);
+            message.setTo(toEmail);
+            message.setSubject(subject);
+            message.setText(body);
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.warn("Failed to send notification email to {}: {}", toEmail, e.getMessage());
+        }
+    }
 }

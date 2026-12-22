@@ -86,3 +86,8 @@ qcw:
       bucket: ${MINIO_BUCKET:qcw-projects}
   github:
     webhook-secret: ${GITHUB_WEBHOOK_SECRET:dev-webhook-secret}
+  comms:
+    turn:
+      url: ${TURN_SERVER_URL:stun:stun.l.google.com:19302}
+      username: ${TURN_USERNAME:}
+      credential: ${TURN_CREDENTIAL:}
