@@ -22,6 +22,7 @@ public class RateLimitService {
     }
 
     public RateLimitResult checkRateLimit(String scope, String key) {
+        long limit = "auth".equals(scope) ? maxRequests : Math.max(maxRequests * 6, 120L);
         String redisKey = "qcw:rl:" + scope + ":" + key;
         Long count = redisTemplate.opsForValue().increment(redisKey);
         if (count != null && count == 1L) {
@@ -29,11 +30,11 @@ public class RateLimitService {
         }
 
         long current = count == null ? 0L : count;
-        long remaining = Math.max(0L, maxRequests - current);
-        boolean allowed = current <= maxRequests;
+        long remaining = Math.max(0L, limit - current);
+        boolean allowed = current <= limit;
         long retryAfter = allowed ? 0L : getTtlSeconds(redisKey);
 
-        return new RateLimitResult(allowed, current, maxRequests, remaining, retryAfter);
+        return new RateLimitResult(allowed, current, limit, remaining, retryAfter);
     }
 
     private long getTtlSeconds(String redisKey) {

@@ -1,5 +1,7 @@
 package com.qcw.core.audit;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.qcw.core.security.crypto.CryptoService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +17,8 @@ public class AuditLogService {
     private final AuditLogRepository auditLogRepository;
     private final CryptoService cryptoService;
     private final BatchSigner batchSigner;
+    private final ObjectMapper canonicalMapper = new ObjectMapper()
+        .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
     public AuditLogService(
         AuditLogRepository auditLogRepository,
@@ -40,7 +44,7 @@ public class AuditLogService {
             .map(AuditLog::getRecordHash)
             .orElse(GENESIS_HASH);
 
-        String safeDetails = (detailsJson == null || detailsJson.isBlank()) ? "{}" : detailsJson;
+        String safeDetails = canonicalizeJson(detailsJson);
         String payload = prevHash + "|" + projectId + "|" + actorUserId + "|"
             + action + "|" + resourceType + "|" + resourceId + "|" + safeDetails;
         String recordHash = cryptoService.sha256Hex(payload);
@@ -71,7 +75,7 @@ public class AuditLogService {
             }
             String payload = entry.getPrevHash() + "|" + entry.getProjectId() + "|" + entry.getActorUserId()
                 + "|" + entry.getAction() + "|" + entry.getResourceType() + "|" + entry.getResourceId()
-                + "|" + entry.getDetails();
+                + "|" + canonicalizeJson(entry.getDetails());
             String recomputed = cryptoService.sha256Hex(payload);
             if (!recomputed.equals(entry.getRecordHash())) {
                 return new ChainVerificationResult(false, logs.size(), entry.getId(), "record_hash tampered");
@@ -79,6 +83,16 @@ public class AuditLogService {
             expectedPrev = entry.getRecordHash();
         }
         return new ChainVerificationResult(true, logs.size(), null, "CHAIN_VALID");
+    }
+
+    private String canonicalizeJson(String json) {
+        if (json == null || json.isBlank()) return "{}";
+        try {
+            Object parsed = canonicalMapper.readValue(json, Object.class);
+            return canonicalMapper.writeValueAsString(parsed);
+        } catch (Exception e) {
+            return json.trim();
+        }
     }
 
     public SignedBatchResult signLatestBatch() {
