@@ -15,10 +15,12 @@ import {
   KanbanSquare,
   LogOut,
   MessageSquare,
+  Play,
   Plus,
   Save,
   ShieldCheck,
   Sparkles,
+  Terminal,
   UserCheck,
   Wand2,
   X,
@@ -29,6 +31,7 @@ import {
   clearTokens,
   serializeRegistrationCredential,
 } from "@/lib/api";
+import { FileTree, WorkspaceFileItem } from "./FileTree";
 import { ActionButton, Spinner } from "./Spinner";
 
 interface UserProfile {
@@ -44,13 +47,6 @@ interface Project {
   id: string;
   name: string;
   slug: string;
-}
-
-interface WorkspaceFile {
-  id: string;
-  path: string;
-  folder: boolean;
-  currentVersion: number;
 }
 
 interface FileVersion {
@@ -146,11 +142,13 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
   // IDE state
-  const [files, setFiles] = useState<WorkspaceFile[]>([]);
-  const [activeFile, setActiveFile] = useState<WorkspaceFile | null>(null);
-  const [editorContent, setEditorContent] = useState<string>(
-    "// Select or create a file in the Explorer to begin.\n"
-  );
+  const [files, setFiles] = useState<WorkspaceFileItem[]>([]);
+  const [openTabs, setOpenTabs] = useState<WorkspaceFileItem[]>([]);
+  const [activeFile, setActiveFile] = useState<WorkspaceFileItem | null>(null);
+  const [editorContent, setEditorContent] = useState<string>("");
+  const [showConsole, setShowConsole] = useState<boolean>(false);
+  const [runOutput, setRunOutput] = useState<string>("");
+  const [previewHtml, setPreviewHtml] = useState<string>("");
   const [inspTab, setInspTab] = useState<"comments" | "versions" | "scans">("comments");
   const [comments, setComments] = useState<LineComment[]>([]);
   const [versions, setVersions] = useState<FileVersion[]>([]);
@@ -229,7 +227,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
   }, [loadProjects, onSignedOut]);
 
   const loadFiles = useCallback(async (pid: string) => {
-    const list = await api<WorkspaceFile[]>(`/projects/${pid}/files`);
+    const list = await api<WorkspaceFileItem[]>(`/projects/${pid}/files`);
     setFiles(list);
   }, []);
 
@@ -289,7 +287,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
     }
   }, [projectId, view, loadViewData]);
 
-  async function openFile(f: WorkspaceFile) {
+  async function openFile(f: WorkspaceFileItem) {
     if (f.folder || !projectId) return;
     setBusy(`open-${f.id}`);
     setScanAlert("");
@@ -299,6 +297,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
       });
       const text = await res.text();
       setActiveFile(f);
+      setOpenTabs((prev) => (prev.some((t) => t.id === f.id) ? prev : [...prev, f]));
       setEditorContent(text);
       const [c, v, s] = await Promise.all([
         api<LineComment[]>(`/projects/${projectId}/files/${f.id}/comments`),
@@ -315,6 +314,53 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
     }
   }
 
+  function closeTab(fileId: string) {
+    setOpenTabs((prev) => {
+      const next = prev.filter((t) => t.id !== fileId);
+      if (activeFile?.id === fileId) {
+        const fallback = next[next.length - 1] || null;
+        if (fallback) {
+          openFile(fallback);
+        } else {
+          setActiveFile(null);
+          setEditorContent("");
+        }
+      }
+      return next;
+    });
+  }
+
+  function runCurrentFile() {
+    if (!activeFile) return notify("Open a file to run.", "err");
+    setShowConsole(true);
+    const lang = detectLang(activeFile.path);
+    setPreviewHtml("");
+    if (lang === "html") {
+      setPreviewHtml(editorContent);
+      setRunOutput(`Rendered HTML preview for ${activeFile.path}`);
+      return;
+    }
+    if (lang === "javascript") {
+      const logs: string[] = [];
+      try {
+        const mockConsole = {
+          log: (...args: unknown[]) => logs.push(args.map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a))).join(" ")),
+          error: (...args: unknown[]) => logs.push("ERR: " + args.map(String).join(" ")),
+          warn: (...args: unknown[]) => logs.push("WARN: " + args.map(String).join(" ")),
+        };
+        const fn = new Function("console", editorContent);
+        fn(mockConsole);
+        setRunOutput(logs.length ? logs.join("\n") : "(Finished with no console output)");
+      } catch (err) {
+        setRunOutput("Runtime Error: " + (err as Error).message);
+      }
+      return;
+    }
+    setRunOutput(
+      `[${lang.toUpperCase()} — ${activeFile.path}]\nBrowser preview supports HTML & JavaScript now.\nPython / Java / Node container execution will run in the Docker Sandbox (Section 4).`
+    );
+  }
+
   async function saveCurrentFile() {
     if (!projectId || !activeFile) {
       notify("Open a file first.", "err");
@@ -323,7 +369,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
     setBusy("save");
     setScanAlert("");
     try {
-      const saved = await api<WorkspaceFile>(`/projects/${projectId}/files/content`, {
+      const saved = await api<WorkspaceFileItem>(`/projects/${projectId}/files/content`, {
         method: "PUT",
         body: JSON.stringify({ path: activeFile.path, content: editorContent }),
       });
@@ -424,6 +470,8 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
               setProjectId(e.target.value);
               localStorage.setItem("qcw_project_id", e.target.value);
               setActiveFile(null);
+              setOpenTabs([]);
+              setShowConsole(false);
             }}
             className="rounded-lg border border-slate-800 bg-[#0d1322] px-2.5 py-1 text-xs text-slate-200 focus:border-blue-500 focus:outline-none max-w-[200px]"
           >
@@ -563,29 +611,17 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
-                  {files.length === 0 ? (
-                    <p className="p-3 text-xs text-slate-500">No files yet. Create a file or import from GitHub.</p>
-                  ) : (
-                    files.map((f) => (
-                      <button
-                        key={f.id}
-                        onClick={() => openFile(f)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                          activeFile?.id === f.id
-                            ? "bg-blue-600/20 text-blue-300 border border-blue-500/30"
-                            : "text-slate-300 hover:bg-slate-800/60"
-                        }`}
-                      >
-                        <span className="truncate">{f.folder ? `[Dir] ${f.path}` : f.path}</span>
-                        {busy === `open-${f.id}` ? (
-                          <Spinner className="w-3 h-3 text-blue-400" />
-                        ) : (
-                          !f.folder && <span className="text-[10px] text-slate-500">v{f.currentVersion}</span>
-                        )}
-                      </button>
-                    ))
-                  )}
+                <div className="flex-1 overflow-y-auto p-1.5">
+                  <FileTree
+                    files={files}
+                    activeFileId={activeFile?.id}
+                    busyFileId={busy.startsWith("open-") ? busy.slice(5) : undefined}
+                    onSelectFile={openFile}
+                    onCreateInFolder={(folderPath, type) => {
+                      resetModal(type === "folder" ? "newFolder" : "newFile");
+                      setModalInput1(`${folderPath}/`);
+                    }}
+                  />
                 </div>
 
                 <div className="p-2.5 border-t border-slate-800/80 space-y-1.5">
@@ -624,47 +660,135 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
               </div>
 
               {/* Monaco Center */}
-              <div className="flex flex-col overflow-hidden bg-[#1e1e1e]">
-                <div className="h-10 border-b border-slate-800 bg-[#0d1322] px-3 flex items-center justify-between">
-                  <div className="text-xs font-medium text-slate-200 truncate">
-                    {activeFile ? `${activeFile.path} (v${activeFile.currentVersion})` : "No file open"}
+              <div className="flex flex-col overflow-hidden bg-[#111622]">
+                <div className="h-10 border-b border-slate-800 bg-[#0d1322] px-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {openTabs.length === 0 ? (
+                      <span className="px-2 text-xs text-slate-500">Welcome</span>
+                    ) : (
+                      openTabs.map((t) => (
+                        <div
+                          key={t.id}
+                          onClick={() => openFile(t)}
+                          className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 ${
+                            activeFile?.id === t.id
+                              ? "bg-blue-600/20 text-blue-300 border border-blue-500/30"
+                              : "text-slate-400 hover:bg-slate-800/70"
+                          }`}
+                        >
+                          <span>{t.path.split("/").pop()}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              closeTab(t.id);
+                            }}
+                            className="text-slate-500 hover:text-white cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <ActionButton
-                      variant="outline"
-                      className="px-2.5 py-1 text-xs"
-                      onClick={() => editorRef.current?.getAction("editor.action.formatDocument")?.run()}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeFile && (
+                      <>
+                        <ActionButton
+                          variant="outline"
+                          className="px-2.5 py-1 text-xs"
+                          onClick={() => editorRef.current?.getAction("editor.action.formatDocument")?.run()}
+                        >
+                          <Wand2 className="w-3.5 h-3.5 text-amber-400" /> Format
+                        </ActionButton>
+                        <ActionButton
+                          variant="amber"
+                          className="px-2.5 py-1 text-xs"
+                          onClick={runCurrentFile}
+                        >
+                          <Play className="w-3.5 h-3.5" /> Run
+                        </ActionButton>
+                        <ActionButton
+                          variant="primary"
+                          className="px-3 py-1 text-xs"
+                          loading={busy === "save"}
+                          onClick={saveCurrentFile}
+                        >
+                          <Save className="w-3.5 h-3.5" /> Save
+                        </ActionButton>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowConsole((s) => !s)}
+                      className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+                      title="Toggle Output Console"
                     >
-                      <Wand2 className="w-3.5 h-3.5 text-amber-400" /> Format
-                    </ActionButton>
-                    <ActionButton
-                      variant="primary"
-                      className="px-3 py-1 text-xs"
-                      loading={busy === "save"}
-                      onClick={saveCurrentFile}
-                    >
-                      <Save className="w-3.5 h-3.5" /> Save &amp; Scan
-                    </ActionButton>
+                      <Terminal className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex-1 min-h-0">
-                  <Editor
-                    height="100%"
-                    theme="vs-dark"
-                    language={activeFile ? detectLang(activeFile.path) : "javascript"}
-                    value={editorContent}
-                    onChange={(val) => setEditorContent(val ?? "")}
-                    onMount={(ed) => {
-                      editorRef.current = ed;
-                    }}
-                    options={{
-                      fontSize: 13.5,
-                      minimap: { enabled: false },
-                      automaticLayout: true,
-                      padding: { top: 12 },
-                    }}
-                  />
+
+                <div className="flex-1 min-h-0 relative">
+                  {!activeFile ? (
+                    <div className="h-full flex flex-col items-center justify-center p-6 text-center ambient-glow select-none">
+                      <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-blue-500/25 to-amber-400/25 border border-blue-500/30 flex items-center justify-center mb-4 shadow-[0_0_40px_rgba(59,130,246,0.2)]">
+                        <Sparkles className="w-8 h-8 text-blue-400" />
+                      </div>
+                      <h2 className="text-lg font-semibold text-white">Quantum Workspace</h2>
+                      <p className="text-xs text-slate-400 max-w-sm mt-1 mb-6">
+                        Select a file from the Explorer on the left, create a new file or folder, or import a repository from GitHub.
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2.5">
+                        <ActionButton variant="primary" className="text-xs" onClick={() => resetModal("newFile")}>
+                          <FilePlus2 className="w-3.5 h-3.5" /> New File
+                        </ActionButton>
+                        <ActionButton variant="outline" className="text-xs" onClick={() => resetModal("newFolder")}>
+                          <FolderPlus className="w-3.5 h-3.5 text-amber-400" /> New Folder
+                        </ActionButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <Editor
+                      height="100%"
+                      theme="vs-dark"
+                      language={detectLang(activeFile.path)}
+                      value={editorContent}
+                      onChange={(val) => setEditorContent(val ?? "")}
+                      onMount={(ed) => {
+                        editorRef.current = ed;
+                      }}
+                      options={{
+                        fontSize: 13.5,
+                        minimap: { enabled: false },
+                        automaticLayout: true,
+                        padding: { top: 12 },
+                      }}
+                    />
+                  )}
                 </div>
+
+                {showConsole && (
+                  <div className="h-44 border-t border-slate-800 bg-[#070b14] flex flex-col">
+                    <div className="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider">Output / Preview</span>
+                      <button onClick={() => setShowConsole(false)} className="hover:text-white cursor-pointer">✕</button>
+                    </div>
+                    {previewHtml ? (
+                      <iframe
+                        title="Live Preview"
+                        sandbox="allow-scripts"
+                        srcDoc={previewHtml}
+                        className="flex-1 w-full bg-white"
+                      />
+                    ) : (
+                      <pre className="flex-1 overflow-auto p-3 font-mono text-xs text-slate-300 whitespace-pre-wrap">
+                        {runOutput || "Click Run to execute JavaScript or preview HTML."}
+                      </pre>
+                    )}
+                  </div>
+                )}
+
                 {scanAlert && (
                   <div className="px-3 py-2 text-xs bg-amber-500/15 border-t border-amber-500/40 text-amber-200">
                     {scanAlert}
@@ -779,7 +903,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
                             if (!activeFile) return;
                             setBusy(`rest-${v.versionNumber}`);
                             try {
-                              const restored = await api<WorkspaceFile>(
+                              const restored = await api<WorkspaceFileItem>(
                                 `/projects/${projectId}/files/${activeFile.id}/versions/${v.versionNumber}/restore`,
                                 { method: "POST" }
                               );
@@ -1384,7 +1508,7 @@ export function WorkspaceIde({ onSignedOut, notify }: Props) {
                         body: JSON.stringify({ path: modalInput1.trim() }),
                       });
                     } else {
-                      const f = await api<WorkspaceFile>(`/projects/${projectId}/files/content`, {
+                      const f = await api<WorkspaceFileItem>(`/projects/${projectId}/files/content`, {
                         method: "PUT",
                         body: JSON.stringify({ path: modalInput1.trim(), content: "" }),
                       });
